@@ -717,6 +717,18 @@ func TestNodegroupDedicated(t *testing.T) {
 		require.False(t, diags.HasError(), "%v", diags)
 		assert.Equal(t, got, readNodegroupModel(t, state))
 	})
+	t.Run("a configured root size and storage partition go into the create request", func(t *testing.T) {
+		fake, r := fakeNodegroupResource(t)
+
+		plan := dedicatedPlan()
+		plan.DedicatedNodegroupConfig = dedicatedConfig(map[string]attr.Value{
+			"root_size_gb": types.Int64Value(200), "create_storage_partition": types.BoolValue(false),
+		})
+		mustCreateNodegroup(t, r, plan)
+		config := createBody(fake)["dedicated_nodegroup_config"].(map[string]any)
+		assert.Equal(t, float64(200), config["root_size_gb"])
+		assert.Equal(t, false, config["create_storage_partition"])
+	})
 	t.Run("a configured cidr goes into the create request", func(t *testing.T) {
 		fake, r := fakeNodegroupResource(t)
 
@@ -823,6 +835,46 @@ func TestNodegroupDedicated(t *testing.T) {
 			require.FailNow(t, "the create did not finish")
 		}
 		require.False(t, resp.Diagnostics.HasError(), "%v", resp.Diagnostics)
+		assert.Equal(t, 2, fake.callCount(routeCreateNodegroup))
+	})
+	t.Run("two dedicated creates of one cluster take turns until the first one's tasks are done", func(t *testing.T) {
+		fake, r := fakeNodegroupResource(t)
+		fake.stickTasks("CREATE_NODEGROUP", true)
+		fake.afterCreate = func() {
+			for id, ng := range fake.nodegroups {
+				ng.Status = "ACTIVE"
+				fake.nodegroups[id] = ng
+			}
+		}
+		results := make(chan diag.Diagnostics, 2)
+		create := func(serviceUUID string) func() {
+			plan := dedicatedPlan()
+			plan.DedicatedNodegroupConfig = dedicatedConfig(map[string]attr.Value{"service_uuid": types.StringValue(serviceUUID)})
+			req := resource.CreateRequest{Plan: tfsdk.Plan(nodegroupStateOf(t, r, plan))}
+			resp := resource.CreateResponse{State: emptyNodegroupState(t, r), Identity: identityOf(t, r, nil)}
+
+			return func() {
+				r.Create(context.Background(), req, &resp)
+				results <- resp.Diagnostics
+			}
+		}
+		first, second := create("service-1"), create("service-2")
+
+		go first()
+		require.Eventually(t, func() bool { return fake.callCount(routeCreateNodegroup) == 1 }, 5*time.Second, time.Millisecond)
+		go second()
+		time.Sleep(50 * time.Millisecond)
+		assert.Equal(t, 1, fake.callCount(routeCreateNodegroup))
+
+		fake.stickTasks("CREATE_NODEGROUP", false)
+		for range 2 {
+			select {
+			case diags := <-results:
+				assert.False(t, diags.HasError(), "%v", diags)
+			case <-time.After(5 * time.Second):
+				require.FailNow(t, "a create did not finish")
+			}
+		}
 		assert.Equal(t, 2, fake.callCount(routeCreateNodegroup))
 	})
 	t.Run("a node group in ERROR fails the create at once", func(t *testing.T) {

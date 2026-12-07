@@ -85,6 +85,10 @@ func TestNodegroupValidateConfigSegmentInPool(t *testing.T) {
 			diag.NewAttributeErrorDiagnostic(path.Root("segment"), "Segment not in pool",
 				`segment "ru-3a" is not in pool "ru-7": want a segment of the pool, for example, ru-7a.`),
 		}},
+		{name: "a pool is not its own segment", pool: types.StringValue("ru-7"), segment: types.StringValue("ru-7"), want: diag.Diagnostics{
+			diag.NewAttributeErrorDiagnostic(path.Root("segment"), "Segment not in pool",
+				`segment "ru-7" is not in pool "ru-7": want a segment of the pool, for example, ru-7a.`),
+		}},
 		{name: "null pool", pool: types.StringNull(), segment: types.StringValue("MSK-1")},
 		{name: "unknown pool", pool: types.StringUnknown(), segment: types.StringValue("MSK-1")},
 		{name: "unknown segment", pool: types.StringValue("ru-7"), segment: types.StringUnknown()},
@@ -241,6 +245,9 @@ func TestNodegroupValidateConfigDedicated(t *testing.T) {
 		{name: "unknown autoscale limits are accepted", mutate: func(m *nodegroupModel) {
 			m.AutoscaleMinNodes, m.AutoscaleMaxNodes = types.Int64Unknown(), types.Int64Unknown()
 		}},
+		{name: "nodes_count is required without an autoscaling hint", mutate: func(m *nodegroupModel) {
+			m.NodesCount = types.Int64Null()
+		}, want: diag.NewAttributeErrorDiagnostic(path.Root("nodes_count"), "Missing node count", "Set nodes_count.")},
 		{name: "preemptible is rejected", mutate: func(m *nodegroupModel) {
 			m.Preemptible = types.BoolValue(true)
 		}, want: diag.NewAttributeErrorDiagnostic(path.Root("preemptible"), "Preemptible dedicated node group",

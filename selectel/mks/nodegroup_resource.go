@@ -319,7 +319,6 @@ func (r *nodegroupResource) IdentitySchema(_ context.Context, _ resource.Identit
 	}
 }
 
-// setIdentity writes the import identity of the node group.
 func (m *nodegroupModel) setIdentity(ctx context.Context, identity *tfsdk.ResourceIdentity) diag.Diagnostics {
 	return identity.Set(ctx, nodegroupIdentityModel{
 		ClusterID: m.ClusterID,

@@ -19,8 +19,11 @@ func (r *nodegroupResource) ValidateConfig(ctx context.Context, req resource.Val
 
 	// The API needs a count to create the node group, and the autoscaler starts from autoscale_min_nodes.
 	if config.NodesCount.IsNull() && !config.EnableAutoscale.IsUnknown() && !config.EnableAutoscale.ValueBool() {
-		resp.Diagnostics.AddAttributeError(path.Root("nodes_count"), "Missing node count",
-			"Set nodes_count, or enable autoscaling with enable_autoscale = true.")
+		detail := "Set nodes_count, or enable autoscaling with enable_autoscale = true."
+		if !config.DedicatedNodegroupConfig.IsNull() {
+			detail = "Set nodes_count."
+		}
+		resp.Diagnostics.AddAttributeError(path.Root("nodes_count"), "Missing node count", detail)
 	}
 	if config.EnableAutoscale.ValueBool() && (config.AutoscaleMinNodes.IsNull() || config.AutoscaleMaxNodes.IsNull()) {
 		resp.Diagnostics.AddAttributeError(path.Root("enable_autoscale"), "Missing autoscaling limits",

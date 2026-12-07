@@ -67,13 +67,7 @@ func (r *nodegroupResource) Create(ctx context.Context, req resource.CreateReque
 
 	timeout, diags := plan.Timeouts.Create(ctx, nodegroupTimeouts.Create)
 	resp.Diagnostics.Append(diags...)
-	if plan.pool() == "" {
-		resp.Diagnostics.AddAttributeError(path.Root("segment"), "Invalid segment",
-			fmt.Sprintf("%q is not a pool segment: want a pool followed by a zone letter, for example, ru-7a.", plan.Segment.ValueString()))
-
-		return
-	}
-	client, projectID, diags := r.client(ctx, plan.ProjectID, plan.pool())
+	client, projectID, diags := r.client(ctx, plan.ProjectID, plan.Pool.ValueString())
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -130,7 +124,7 @@ func (r *nodegroupResource) Create(ctx context.Context, req resource.CreateReque
 	state := plan
 	resp.Diagnostics.Append(state.fromAPI(ctx, got, plan, true)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
-	resp.Diagnostics.Append(state.setIdentity(ctx, resp.Identity, state.pool())...)
+	resp.Diagnostics.Append(state.setIdentity(ctx, resp.Identity)...)
 	if waitErr != nil {
 		resp.Diagnostics.AddError("Error waiting for the node group to become ready", waitErr.Error())
 	}
@@ -144,17 +138,7 @@ func (r *nodegroupResource) Read(ctx context.Context, req resource.ReadRequest, 
 		return
 	}
 
-	pool := state.pool()
-	if pool == "" && !req.Identity.Raw.IsNull() {
-		// The read of an import, which knows no segment yet.
-		var identity nodegroupIdentityModel
-		resp.Diagnostics.Append(req.Identity.Get(ctx, &identity)...)
-		pool = identity.Pool.ValueString()
-	}
-	if pool == "" {
-		_, pool, _ = r.importScope()
-	}
-	client, _, diags := r.client(ctx, state.ProjectID, pool)
+	client, _, diags := r.client(ctx, state.ProjectID, state.Pool.ValueString())
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -163,7 +147,7 @@ func (r *nodegroupResource) Read(ctx context.Context, req resource.ReadRequest, 
 	got, err := nodegroup.Get(ctx, client, state.ClusterID.ValueString(), state.nodegroupID())
 	if isNotFound(err) {
 		// The framework wants an identity even for a removed resource, and a state moved from _v1 has none yet.
-		resp.Diagnostics.Append(state.setIdentity(ctx, resp.Identity, pool)...)
+		resp.Diagnostics.Append(state.setIdentity(ctx, resp.Identity)...)
 		resp.State.RemoveResource(ctx)
 
 		return
@@ -177,7 +161,7 @@ func (r *nodegroupResource) Read(ctx context.Context, req resource.ReadRequest, 
 	prior := state
 	resp.Diagnostics.Append(state.fromAPI(ctx, got, prior, false)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
-	resp.Diagnostics.Append(state.setIdentity(ctx, resp.Identity, state.pool())...)
+	resp.Diagnostics.Append(state.setIdentity(ctx, resp.Identity)...)
 }
 
 func (r *nodegroupResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -190,7 +174,7 @@ func (r *nodegroupResource) Update(ctx context.Context, req resource.UpdateReque
 
 	timeout, diags := plan.Timeouts.Update(ctx, nodegroupTimeouts.Update)
 	resp.Diagnostics.Append(diags...)
-	client, _, diags := r.client(ctx, state.ProjectID, state.pool())
+	client, _, diags := r.client(ctx, state.ProjectID, state.Pool.ValueString())
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -231,7 +215,7 @@ func (r *nodegroupResource) Update(ctx context.Context, req resource.UpdateReque
 	}
 	resp.Diagnostics.Append(plan.fromAPI(ctx, got, plan, true)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
-	resp.Diagnostics.Append(plan.setIdentity(ctx, resp.Identity, plan.pool())...)
+	resp.Diagnostics.Append(plan.setIdentity(ctx, resp.Identity)...)
 }
 
 func (r *nodegroupResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -243,7 +227,7 @@ func (r *nodegroupResource) Delete(ctx context.Context, req resource.DeleteReque
 
 	timeout, diags := state.Timeouts.Delete(ctx, nodegroupTimeouts.Delete)
 	resp.Diagnostics.Append(diags...)
-	client, _, diags := r.client(ctx, state.ProjectID, state.pool())
+	client, _, diags := r.client(ctx, state.ProjectID, state.Pool.ValueString())
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -299,7 +283,7 @@ func (r *nodegroupResource) IdentitySchema(_ context.Context, _ resource.Identit
 			"pool": identityschema.StringAttribute{
 				RequiredForImport: true,
 				Description: nodegroupDocs.String(schema.StringAttribute{}, schemadoc.Field{
-					Definition: "Pool of the node group segment, for example, `ru-7` for the `ru-7a` segment.",
+					Definition: "Pool where the node group is located, for example, `ru-7`.",
 					Concept:    schemadoc.LocationLink("available pools", nodegroupDocs.Location),
 				}).MarkdownDescription,
 			},
@@ -307,13 +291,13 @@ func (r *nodegroupResource) IdentitySchema(_ context.Context, _ resource.Identit
 	}
 }
 
-// setIdentity takes the pool apart, because the state has none: it is the one the node group operations use.
-func (m *nodegroupModel) setIdentity(ctx context.Context, identity *tfsdk.ResourceIdentity, pool string) diag.Diagnostics {
+// setIdentity writes the import identity of the node group.
+func (m *nodegroupModel) setIdentity(ctx context.Context, identity *tfsdk.ResourceIdentity) diag.Diagnostics {
 	return identity.Set(ctx, nodegroupIdentityModel{
 		ClusterID: m.ClusterID,
 		ID:        types.StringValue(m.nodegroupID()),
 		ProjectID: types.StringValue(keystoneProjectID(m.ProjectID.ValueString())),
-		Pool:      types.StringValue(pool),
+		Pool:      m.Pool,
 	})
 }
 
@@ -345,11 +329,13 @@ func (r *nodegroupResource) ImportState(ctx context.Context, req resource.Import
 			ID:        types.StringValue(identity.ClusterID.ValueString() + "/" + identity.ID.ValueString()),
 			ClusterID: identity.ClusterID,
 			ProjectID: types.StringValue(keystoneProjectID(identity.ProjectID.ValueString())),
+			Pool:      identity.Pool,
 		}
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), imported.ID)...)
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("cluster_id"), imported.ClusterID)...)
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("project_id"), imported.ProjectID)...)
-		resp.Diagnostics.Append(imported.setIdentity(ctx, resp.Identity, identity.Pool.ValueString())...)
+		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("pool"), imported.Pool)...)
+		resp.Diagnostics.Append(imported.setIdentity(ctx, resp.Identity)...)
 
 		return
 	}
@@ -369,6 +355,12 @@ func (r *nodegroupResource) ImportState(ctx context.Context, req resource.Import
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("cluster_id"), clusterID)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("project_id"), projectID)...)
-	imported := nodegroupModel{ID: types.StringValue(req.ID), ClusterID: types.StringValue(clusterID), ProjectID: types.StringValue(projectID)}
-	resp.Diagnostics.Append(imported.setIdentity(ctx, resp.Identity, pool)...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("pool"), pool)...)
+	imported := nodegroupModel{
+		ID:        types.StringValue(req.ID),
+		ClusterID: types.StringValue(clusterID),
+		ProjectID: types.StringValue(projectID),
+		Pool:      types.StringValue(pool),
+	}
+	resp.Diagnostics.Append(imported.setIdentity(ctx, resp.Identity)...)
 }

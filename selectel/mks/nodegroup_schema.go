@@ -95,12 +95,13 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 					schemadoc.RequiresReplace(),
 				},
 			}, projectIDField),
+			"pool": nodegroupDocs.Region(),
 			"segment": nodegroupDocs.String(schema.StringAttribute{
 				Required:      true,
 				Validators:    []validator.String{schemadoc.LengthAtLeast(1)},
 				PlanModifiers: []planmodifier.String{schemadoc.RequiresReplace()},
 			}, schemadoc.Field{
-				Definition: "Pool segment where the nodes of the node group are located. The node group is in the pool of the segment.",
+				Definition: "Pool segment where the nodes of the node group are located, for example, `ru-7a`. The segment must be in `pool`.",
 				Concept:    schemadoc.LocationLink("available pool segments", "managed-kubernetes"),
 			}),
 			"nodes_count": nodegroupDocs.Int64(schema.Int64Attribute{

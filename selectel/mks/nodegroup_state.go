@@ -19,6 +19,7 @@ type nodegroupModel struct {
 	ID                        types.String   `tfsdk:"id"`
 	ClusterID                 types.String   `tfsdk:"cluster_id"`
 	ProjectID                 types.String   `tfsdk:"project_id"`
+	Pool                      types.String   `tfsdk:"pool"`
 	Segment                   types.String   `tfsdk:"segment"`
 	NodesCount                types.Int64    `tfsdk:"nodes_count"`
 	Labels                    types.Map      `tfsdk:"labels"`
@@ -62,17 +63,6 @@ func (m *nodegroupModel) nodegroupID() string {
 	_, nodegroupID, _ := strings.Cut(m.ID.ValueString(), "/")
 
 	return nodegroupID
-}
-
-// pool is the segment up to its zone letter (ru-10a-infer is in ru-10), or empty for an imported node group before its first read.
-func (m *nodegroupModel) pool() string {
-	geo, zone, _ := strings.Cut(m.Segment.ValueString(), "-")
-	digits := strings.IndexFunc(zone, func(r rune) bool { return r < '0' || r > '9' })
-	if digits <= 0 {
-		return ""
-	}
-
-	return geo + "-" + zone[:digits]
 }
 
 func expandNodegroupCreateOpts(ctx context.Context, plan nodegroupModel) (mksclient.NodegroupCreateStruct, diag.Diagnostics) {

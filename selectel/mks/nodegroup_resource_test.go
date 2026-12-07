@@ -107,26 +107,6 @@ func TestNodegroupProjectID(t *testing.T) {
 	}
 }
 
-func TestNodegroupPool(t *testing.T) {
-	for _, tt := range []struct {
-		segment string
-		want    string
-	}{
-		{segment: "ru-7a", want: "ru-7"},
-		{segment: "ru-10a", want: "ru-10"},
-		{segment: "ru-10a-infer", want: "ru-10"},
-		{segment: "ru-6a-621677", want: "ru-6"},
-		{segment: "", want: ""},
-		{segment: "ru-a", want: ""},
-	} {
-		t.Run(tt.segment, func(t *testing.T) {
-			m := nodegroupModel{Segment: types.StringValue(tt.segment)}
-
-			assert.Equal(t, tt.want, m.pool())
-		})
-	}
-}
-
 func TestNodegroupCreateWithAutoscaleStartsFromTheMinimum(t *testing.T) {
 	fake, r := fakeNodegroupResource(t)
 
@@ -492,6 +472,7 @@ func TestNodegroupImport(t *testing.T) {
 		imported := readNodegroupModel(t, resp.State)
 		assert.Equal(t, types.StringValue(testClusterID), imported.ClusterID)
 		assert.Equal(t, types.StringValue(keystoneProject), imported.ProjectID)
+		assert.Equal(t, types.StringValue("ru-1"), imported.Pool)
 
 		state, diags := readNodegroup(t, r, imported)
 		require.False(t, diags.HasError(), "%v", diags)
@@ -601,6 +582,7 @@ func TestNodegroupImportByIdentity(t *testing.T) {
 	assert.Equal(t, types.StringValue(testNodegroupID), imported.ID)
 	assert.Equal(t, types.StringValue(testClusterID), imported.ClusterID)
 	assert.Equal(t, types.StringValue(identityProject), imported.ProjectID)
+	assert.Equal(t, types.StringValue("ru-7"), imported.Pool)
 	assert.True(t, imported.Segment.IsNull())
 	var stored nodegroupIdentityModel
 	require.False(t, resp.Identity.Get(ctx, &stored).HasError())
@@ -649,17 +631,6 @@ func TestNodegroupImportRejectsAnIncompleteIdentity(t *testing.T) {
 			assert.True(t, resp.State.Raw.IsNull())
 		})
 	}
-}
-
-func TestNodegroupCreateRejectsASegmentWithoutAZone(t *testing.T) {
-	fake, r := fakeNodegroupResource(t)
-
-	plan := nodegroupPlan()
-	plan.Segment = types.StringValue("ru-7")
-	state, diags := createNodegroup(t, r, plan)
-	assertErrorContains(t, diags, "Invalid segment", `"ru-7" is not a pool segment`)
-	assert.True(t, state.Raw.IsNull())
-	assert.Equal(t, 0, fake.callCount(routeNodegroups))
 }
 
 func TestNodegroupCRUDFailsWithoutAClient(t *testing.T) {

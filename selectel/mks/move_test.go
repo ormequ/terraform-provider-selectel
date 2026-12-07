@@ -353,6 +353,7 @@ func TestNodegroupMoveFromV1(t *testing.T) {
 				ID:                        types.StringValue(testNodegroupID),
 				ClusterID:                 types.StringValue(testClusterID),
 				ProjectID:                 types.StringValue(keystoneProject),
+				Pool:                      types.StringValue("ru-7"),
 				Segment:                   types.StringValue("ru-7a"),
 				NodesCount:                types.Int64Value(1),
 				Labels:                    types.MapNull(types.StringType),

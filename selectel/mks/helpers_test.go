@@ -240,6 +240,7 @@ func nodegroupState() nodegroupModel {
 		ID:                        types.StringValue(testNodegroupID),
 		ClusterID:                 types.StringValue(testClusterID),
 		ProjectID:                 types.StringValue(testProject),
+		Pool:                      types.StringValue("ru-7"),
 		Segment:                   types.StringValue("ru-7a"),
 		NodesCount:                types.Int64Value(2),
 		Labels:                    types.MapNull(types.StringType),

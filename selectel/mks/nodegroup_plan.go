@@ -2,6 +2,8 @@ package mks
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -23,6 +25,15 @@ func (r *nodegroupResource) ValidateConfig(ctx context.Context, req resource.Val
 	if config.EnableAutoscale.ValueBool() && (config.AutoscaleMinNodes.IsNull() || config.AutoscaleMaxNodes.IsNull()) {
 		resp.Diagnostics.AddAttributeError(path.Root("enable_autoscale"), "Missing autoscaling limits",
 			"enable_autoscale = true requires both autoscale_min_nodes and autoscale_max_nodes.")
+	}
+	if !config.Pool.IsNull() && !config.Pool.IsUnknown() && !config.Segment.IsNull() && !config.Segment.IsUnknown() {
+		pool, segment := config.Pool.ValueString(), config.Segment.ValueString()
+		zone, inPool := strings.CutPrefix(segment, pool)
+		// The zone letter keeps ru-10a out of ru-1.
+		if !inPool || zone == "" || zone[0] < 'a' || zone[0] > 'z' {
+			resp.Diagnostics.AddAttributeError(path.Root("segment"), "Segment not in pool",
+				fmt.Sprintf("segment %q is not in pool %q: want a segment of the pool, for example, %sa.", segment, pool, pool))
+		}
 	}
 }
 

@@ -66,6 +66,40 @@ func TestNodegroupValidateConfigRules(t *testing.T) {
 	}
 }
 
+func TestNodegroupValidateConfigSegmentInPool(t *testing.T) {
+	r := &nodegroupResource{}
+	for _, tt := range []struct {
+		name    string
+		pool    types.String
+		segment types.String
+		want    diag.Diagnostics
+	}{
+		{name: "ru-7a is in ru-7", pool: types.StringValue("ru-7"), segment: types.StringValue("ru-7a")},
+		{name: "ru-10a-infer is in ru-10", pool: types.StringValue("ru-10"), segment: types.StringValue("ru-10a-infer")},
+		{name: "ru-10a is not in ru-1", pool: types.StringValue("ru-1"), segment: types.StringValue("ru-10a"), want: diag.Diagnostics{
+			diag.NewAttributeErrorDiagnostic(path.Root("segment"), "Segment not in pool",
+				`segment "ru-10a" is not in pool "ru-1": want a segment of the pool, for example, ru-1a.`),
+		}},
+		{name: "ru-3a is not in ru-7", pool: types.StringValue("ru-7"), segment: types.StringValue("ru-3a"), want: diag.Diagnostics{
+			diag.NewAttributeErrorDiagnostic(path.Root("segment"), "Segment not in pool",
+				`segment "ru-3a" is not in pool "ru-7": want a segment of the pool, for example, ru-7a.`),
+		}},
+		{name: "null pool", pool: types.StringNull(), segment: types.StringValue("MSK-1")},
+		{name: "unknown pool", pool: types.StringUnknown(), segment: types.StringValue("MSK-1")},
+		{name: "unknown segment", pool: types.StringValue("ru-7"), segment: types.StringUnknown()},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			config := nodegroupConfig()
+			config.Pool, config.Segment = tt.pool, tt.segment
+			resp := resource.ValidateConfigResponse{}
+			r.ValidateConfig(context.Background(), resource.ValidateConfigRequest{
+				Config: tfsdk.Config(nodegroupStateOf(t, r, config)),
+			}, &resp)
+			assert.Equal(t, tt.want, resp.Diagnostics)
+		})
+	}
+}
+
 func TestNodegroupModifyPlan(t *testing.T) {
 	r := &nodegroupResource{}
 	for _, tt := range []struct {

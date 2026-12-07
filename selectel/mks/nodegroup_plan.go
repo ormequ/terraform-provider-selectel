@@ -26,7 +26,21 @@ func (r *nodegroupResource) ValidateConfig(ctx context.Context, req resource.Val
 		resp.Diagnostics.AddAttributeError(path.Root("enable_autoscale"), "Missing autoscaling limits",
 			"enable_autoscale = true requires both autoscale_min_nodes and autoscale_max_nodes.")
 	}
-	if !config.Pool.IsNull() && !config.Pool.IsUnknown() && !config.Segment.IsNull() && !config.Segment.IsUnknown() {
+	dedicated := config.DedicatedNodegroupConfig
+	if !dedicated.IsNull() && !dedicated.IsUnknown() {
+		minSet := !config.AutoscaleMinNodes.IsNull() && !config.AutoscaleMinNodes.IsUnknown()
+		maxSet := !config.AutoscaleMaxNodes.IsNull() && !config.AutoscaleMaxNodes.IsUnknown()
+		if config.EnableAutoscale.ValueBool() || minSet || maxSet {
+			resp.Diagnostics.AddAttributeError(path.Root("enable_autoscale"), "Autoscaling with a dedicated node group",
+				"Dedicated node groups do not support autoscaling: remove enable_autoscale, autoscale_min_nodes and autoscale_max_nodes.")
+		}
+		if config.Preemptible.ValueBool() {
+			resp.Diagnostics.AddAttributeError(path.Root("preemptible"), "Preemptible dedicated node group",
+				"Dedicated node groups cannot be preemptible: remove preemptible.")
+		}
+	}
+	if !config.CloudNodegroupConfig.IsNull() &&
+		!config.Pool.IsNull() && !config.Pool.IsUnknown() && !config.Segment.IsNull() && !config.Segment.IsUnknown() {
 		pool, segment := config.Pool.ValueString(), config.Segment.ValueString()
 		zone, inPool := strings.CutPrefix(segment, pool)
 		// The zone letter keeps ru-10a out of ru-1.

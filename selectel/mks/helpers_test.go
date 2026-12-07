@@ -252,6 +252,8 @@ func nodegroupState() nodegroupModel {
 		InstallNvidiaDevicePlugin: types.BoolValue(false),
 		Preemptible:               types.BoolValue(false),
 		CloudNodegroupConfig:      cloudConfigObject(nil),
+		DedicatedNodegroupConfig:  types.ObjectNull(nodegroupDedicatedConfigAttrTypes),
+		Cidr:                      types.StringNull(),
 		NodegroupType:             types.StringValue("STANDARD"),
 		Status:                    types.StringValue("ACTIVE"),
 		Nodes:                     nodesList("nodegroup-1", 2),
@@ -265,6 +267,7 @@ func nodegroupPlan() nodegroupModel {
 	m.ProjectID = types.StringUnknown()
 	m.UserData = types.StringUnknown()
 	m.InstallNvidiaDevicePlugin = types.BoolUnknown()
+	m.Cidr = types.StringUnknown()
 	m.NodegroupType = types.StringUnknown()
 	m.Status = types.StringUnknown()
 	m.Nodes = types.ListUnknown(types.ObjectType{AttrTypes: nodegroupNodeAttrTypes})

@@ -3,6 +3,7 @@ package mks
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"testing"
 	"time"
@@ -400,13 +401,13 @@ func TestNodegroupRead(t *testing.T) {
 		assert.Equal(t, types.Int64Value(2), got.AutoscaleMinNodes)
 		assert.Equal(t, types.Int64Value(6), got.AutoscaleMaxNodes)
 	})
-	t.Run("a node group without a cloud config fails the read", func(t *testing.T) {
+	t.Run("a node group without a cloud or dedicated config fails the read", func(t *testing.T) {
 		fake, r := fakeNodegroupResource(t)
 		prior := mustCreateNodegroup(t, r, nodegroupPlan())
 		fake.updateNodegroup("nodegroup-1", func(ng *mksclient.NodegroupDetailed) { ng.CloudNodegroupConfig = nil })
 
 		_, diags := readNodegroup(t, r, prior)
-		assertErrorContains(t, diags, "Not a cloud node group", "manages cloud node groups only")
+		assertErrorContains(t, diags, "Unknown node group", "has neither cloud_nodegroup_config nor dedicated_nodegroup_config")
 	})
 	t.Run("autoscale limits the API answers as 0 while off keep the state", func(t *testing.T) {
 		_, r := fakeNodegroupResource(t)
@@ -674,4 +675,201 @@ func TestNodegroupUpdateErrors(t *testing.T) {
 		assertErrorContains(t, diags, "Error reading node group", "fake error 403")
 		assert.Equal(t, 1, fake.callCount(routeResizeNodegroup))
 	})
+}
+
+func TestNodegroupDedicated(t *testing.T) {
+	dedicatedConfig := func(overrides map[string]attr.Value) types.Object {
+		values := map[string]attr.Value{
+			"service_uuid": types.StringValue("service-1"), "price_plan_uuid": types.StringValue("plan-1"),
+			"root_size_gb": types.Int64Unknown(), "create_storage_partition": types.BoolUnknown(), "currency": types.StringNull(),
+		}
+		maps.Copy(values, overrides)
+
+		return types.ObjectValueMust(nodegroupDedicatedConfigAttrTypes, values)
+	}
+	dedicatedPlan := func() nodegroupModel {
+		m := nodegroupPlan()
+		m.Segment = types.StringValue("MSK-1")
+		m.CloudNodegroupConfig = types.ObjectNull(nodegroupCloudConfigAttrTypes)
+		m.DedicatedNodegroupConfig = dedicatedConfig(nil)
+
+		return m
+	}
+	apiDefaults := map[string]attr.Value{"root_size_gb": types.Int64Value(100), "create_storage_partition": types.BoolValue(true)}
+	createBody := func(fake *fakeAPI) map[string]any {
+		return fake.lastBody(routeCreateNodegroup)["nodegroups"].([]any)[0].(map[string]any)
+	}
+
+	t.Run("a create sends the dedicated config and saves the API defaults", func(t *testing.T) {
+		fake, r := fakeNodegroupResource(t)
+
+		got := mustCreateNodegroup(t, r, dedicatedPlan())
+		assert.Equal(t, map[string]any{
+			"count": float64(2), "segment": "MSK-1", "enable_autoscale": false,
+			"dedicated_nodegroup_config": map[string]any{"service_uuid": "service-1", "price_plan_uuid": "plan-1"},
+		}, createBody(fake))
+		assert.True(t, got.CloudNodegroupConfig.IsNull())
+		assert.Equal(t, dedicatedConfig(apiDefaults), got.DedicatedNodegroupConfig)
+		assert.Equal(t, types.StringValue("DEDICATED"), got.NodegroupType)
+		assert.Equal(t, types.StringValue("10.0.0.0/24"), got.Cidr)
+
+		state, diags := readNodegroup(t, r, got)
+		require.False(t, diags.HasError(), "%v", diags)
+		assert.Equal(t, got, readNodegroupModel(t, state))
+	})
+	t.Run("a configured cidr goes into the create request", func(t *testing.T) {
+		fake, r := fakeNodegroupResource(t)
+
+		plan := dedicatedPlan()
+		plan.Cidr = types.StringValue("10.1.0.0/24")
+		got := mustCreateNodegroup(t, r, plan)
+		assert.Equal(t, "10.1.0.0/24", createBody(fake)["cidr"])
+		assert.Equal(t, types.StringValue("10.1.0.0/24"), got.Cidr)
+	})
+	t.Run("a configured currency is sent and kept though the API does not return it", func(t *testing.T) {
+		fake, r := fakeNodegroupResource(t)
+
+		plan := dedicatedPlan()
+		plan.DedicatedNodegroupConfig = dedicatedConfig(map[string]attr.Value{"currency": types.StringValue("bonus")})
+		got := mustCreateNodegroup(t, r, plan)
+		assert.Equal(t, "bonus", createBody(fake)["dedicated_nodegroup_config"].(map[string]any)["currency"])
+		assert.Nil(t, fake.nodegroups["nodegroup-1"].DedicatedNodegroupConfig.Currency)
+
+		state, diags := readNodegroup(t, r, got)
+		require.False(t, diags.HasError(), "%v", diags)
+		assert.Equal(t, plan.DedicatedNodegroupConfig.Attributes()["currency"],
+			readNodegroupModel(t, state).DedicatedNodegroupConfig.Attributes()["currency"])
+	})
+	t.Run("labels and taints change with one patch without autoscaling fields", func(t *testing.T) {
+		fake, r := fakeNodegroupResource(t)
+		prior := mustCreateNodegroup(t, r, dedicatedPlan())
+
+		plan := prior
+		plan.Labels = labelsMap(map[string]string{"role": "db"})
+		plan.Taints = taintsList("NoSchedule")
+		_, diags := updateNodegroup(t, r, prior, plan)
+		require.False(t, diags.HasError(), "%v", diags)
+		assert.Equal(t, 1, fake.callCount(routePatchNodegroup))
+		assert.Equal(t, map[string]any{"nodegroup": map[string]any{
+			"labels": map[string]any{"role": "db"},
+			"taints": []any{map[string]any{"key": "dedicated", "value": "gpu", "effect": "NoSchedule"}},
+		}}, fake.lastBody(routePatchNodegroup))
+		assert.Equal(t, 0, fake.callCount(routeResizeNodegroup))
+	})
+	t.Run("a changed count resizes", func(t *testing.T) {
+		fake, r := fakeNodegroupResource(t)
+		prior := mustCreateNodegroup(t, r, dedicatedPlan())
+
+		plan := prior
+		plan.NodesCount = types.Int64Value(3)
+		got, diags := updateNodegroup(t, r, prior, plan)
+		require.False(t, diags.HasError(), "%v", diags)
+		assert.Equal(t, map[string]any{"nodegroup": map[string]any{"desired": float64(3)}}, fake.lastBody(routeResizeNodegroup))
+		assert.Equal(t, 0, fake.callCount(routePatchNodegroup))
+		assert.Equal(t, types.Int64Value(3), got.NodesCount)
+	})
+	t.Run("an import by ID reads the dedicated config without currency", func(t *testing.T) {
+		_, r := fakeNodegroupResource(t)
+		created := mustCreateNodegroup(t, r, dedicatedPlan())
+
+		resp := resource.ImportStateResponse{State: emptyNodegroupState(t, r), Identity: identityOf(t, r, nil)}
+		r.ImportState(context.Background(), resource.ImportStateRequest{ID: testNodegroupID}, &resp)
+		require.False(t, resp.Diagnostics.HasError(), "%v", resp.Diagnostics)
+		state, diags := readNodegroup(t, r, readNodegroupModel(t, resp.State))
+		require.False(t, diags.HasError(), "%v", diags)
+		got := readNodegroupModel(t, state)
+		assert.Equal(t, created.DedicatedNodegroupConfig, got.DedicatedNodegroupConfig)
+		assert.Equal(t, created.Cidr, got.Cidr)
+		assert.True(t, got.CloudNodegroupConfig.IsNull())
+	})
+	t.Run("an import by identity reads the dedicated config without currency", func(t *testing.T) {
+		ctx := context.Background()
+		_, r := fakeNodegroupResource(t)
+		created := mustCreateNodegroup(t, r, dedicatedPlan())
+
+		given := nodegroupIdentityModel{
+			ClusterID: types.StringValue(testClusterID), ID: types.StringValue("nodegroup-1"),
+			ProjectID: types.StringValue(apiProject), Pool: types.StringValue("ru-7"),
+		}
+		resp := resource.ImportStateResponse{State: emptyNodegroupState(t, r), Identity: identityOf(t, r, given)}
+		r.ImportState(ctx, resource.ImportStateRequest{Identity: identityOf(t, r, given)}, &resp)
+		require.False(t, resp.Diagnostics.HasError(), "%v", resp.Diagnostics)
+		state, diags := readNodegroup(t, r, readNodegroupModel(t, resp.State))
+		require.False(t, diags.HasError(), "%v", diags)
+		got := readNodegroupModel(t, state)
+		assert.Equal(t, created.DedicatedNodegroupConfig, got.DedicatedNodegroupConfig)
+		assert.Equal(t, created.Cidr, got.Cidr)
+	})
+	t.Run("a create waits while another node group is not ACTIVE", func(t *testing.T) {
+		fake, r := fakeNodegroupResource(t)
+		mustCreateNodegroup(t, r, nodegroupPlan())
+		fake.updateNodegroup("nodegroup-1", func(ng *mksclient.NodegroupDetailed) { ng.Status = "PENDING_CREATE" })
+		listsBefore := fake.callCount(routeNodegroups)
+
+		req := resource.CreateRequest{Plan: tfsdk.Plan(nodegroupStateOf(t, r, dedicatedPlan()))}
+		resp := resource.CreateResponse{State: emptyNodegroupState(t, r), Identity: identityOf(t, r, nil)}
+		done := make(chan struct{})
+		go func() {
+			r.Create(context.Background(), req, &resp)
+			close(done)
+		}()
+		require.Eventually(t, func() bool { return fake.callCount(routeNodegroups) >= listsBefore+2 }, 5*time.Second, time.Millisecond)
+		assert.Equal(t, 1, fake.callCount(routeCreateNodegroup))
+
+		fake.updateNodegroup("nodegroup-1", func(ng *mksclient.NodegroupDetailed) { ng.Status = "ACTIVE" })
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "the create did not finish")
+		}
+		require.False(t, resp.Diagnostics.HasError(), "%v", resp.Diagnostics)
+		assert.Equal(t, 2, fake.callCount(routeCreateNodegroup))
+	})
+	t.Run("a node group in ERROR fails the create at once", func(t *testing.T) {
+		fake, r := fakeNodegroupResource(t)
+		mustCreateNodegroup(t, r, nodegroupPlan())
+		fake.updateNodegroup("nodegroup-1", func(ng *mksclient.NodegroupDetailed) { ng.Status = "ERROR" })
+
+		state, diags := createNodegroup(t, r, dedicatedPlan())
+		assertErrorContains(t, diags, "Error creating node group",
+			"node group nodegroup-1 of cluster "+testClusterID+" is in ERROR: fix or delete it before creating a dedicated node group")
+		assert.True(t, state.Raw.IsNull())
+		assert.Equal(t, 1, fake.callCount(routeCreateNodegroup))
+	})
+	t.Run("a cloud create does not wait for the other node groups", func(t *testing.T) {
+		fake, r := fakeNodegroupResource(t)
+		mustCreateNodegroup(t, r, nodegroupPlan())
+		fake.updateNodegroup("nodegroup-1", func(ng *mksclient.NodegroupDetailed) { ng.Status = "PENDING_CREATE" })
+		listsBefore := fake.callCount(routeNodegroups)
+
+		mustCreateNodegroup(t, r, nodegroupPlan())
+		assert.Equal(t, listsBefore+2, fake.callCount(routeNodegroups))
+	})
+}
+
+func TestCreatedDedicatedNodegroupID(t *testing.T) {
+	listed := func(id, serviceUUID string) mksclient.NodegroupListItem {
+		return mksclient.NodegroupListItem{
+			Id: id, Segment: "MSK-1",
+			DedicatedNodegroupConfig: &mksclient.DedicatedNodegroupConfig{ServiceUuid: serviceUUID},
+		}
+	}
+	opts := mksclient.NodegroupCreateStruct{
+		Segment: "MSK-1", DedicatedNodegroupConfig: &mksclient.DedicatedNodegroupConfig{ServiceUuid: "service-1"},
+	}
+	mine := listed("mine", "service-1")
+	cloud := mksclient.NodegroupListItem{Id: "cloud", Segment: "MSK-1", CloudNodegroupConfig: &mksclient.CloudNodegroupConfigInfo{}}
+	for _, tt := range []struct {
+		name  string
+		after []mksclient.NodegroupListItem
+	}{
+		{name: "another configuration is not a match", after: []mksclient.NodegroupListItem{listed("other", "service-2"), mine}},
+		{name: "a cloud node group is not a match", after: []mksclient.NodegroupListItem{cloud, mine}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := createdNodegroupID(nil, tt.after, opts)
+			require.NoError(t, err)
+			assert.Equal(t, "mine", got)
+		})
+	}
 }

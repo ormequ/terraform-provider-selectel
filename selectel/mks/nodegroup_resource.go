@@ -28,6 +28,12 @@ var nodegroupTimeouts = schemadoc.Timeouts{
 	Delete: 60 * time.Minute,
 }
 
+var dedicatedNodegroupTimeouts = schemadoc.Timeouts{
+	Create: 160 * time.Minute,
+	Update: 160 * time.Minute,
+	Delete: 60 * time.Minute,
+}
+
 // nodegroupLocks serialises the node group creates of one cluster, so the list
 // before and after a create tells this provider's node groups apart.
 var nodegroupLocks = mutexkv.NewMutexKV()
@@ -65,7 +71,12 @@ func (r *nodegroupResource) Create(ctx context.Context, req resource.CreateReque
 		return
 	}
 
-	timeout, diags := plan.Timeouts.Create(ctx, nodegroupTimeouts.Create)
+	dedicated := !plan.DedicatedNodegroupConfig.IsNull()
+	defaultTimeouts := nodegroupTimeouts
+	if dedicated {
+		defaultTimeouts = dedicatedNodegroupTimeouts
+	}
+	timeout, diags := plan.Timeouts.Create(ctx, defaultTimeouts.Create)
 	resp.Diagnostics.Append(diags...)
 	client, projectID, diags := r.client(ctx, plan.ProjectID, plan.Pool.ValueString())
 	resp.Diagnostics.Append(diags...)
@@ -84,7 +95,16 @@ func (r *nodegroupResource) Create(ctx context.Context, req resource.CreateReque
 
 	clusterID := plan.ClusterID.ValueString()
 	nodegroupLocks.Lock(clusterID)
-	before, err := nodegroup.List(ctx, client, clusterID)
+	var err error
+	if dedicated {
+		// A dedicated create holds the lock until it is ACTIVE: the API creates one only while the other node groups are ACTIVE.
+		defer nodegroupLocks.Unlock(clusterID)
+		err = waitNodegroupsSettled(ctx, client, clusterID, r.pollInterval)
+	}
+	var before []mksclient.NodegroupListItem
+	if err == nil {
+		before, err = nodegroup.List(ctx, client, clusterID)
+	}
 	if err == nil {
 		err = nodegroup.Create(ctx, client, clusterID, []mksclient.NodegroupCreateStruct{opts})
 	}
@@ -96,7 +116,9 @@ func (r *nodegroupResource) Create(ctx context.Context, req resource.CreateReque
 				"import it as <cluster_id>/<nodegroup_id>: %w", clusterID, err)
 		}
 	}
-	nodegroupLocks.Unlock(clusterID)
+	if !dedicated {
+		nodegroupLocks.Unlock(clusterID)
+	}
 	var nodegroupID string
 	if err == nil {
 		nodegroupID, err = createdNodegroupID(before, after, opts)
@@ -128,7 +150,9 @@ func (r *nodegroupResource) Create(ctx context.Context, req resource.CreateReque
 	if waitErr != nil {
 		resp.Diagnostics.AddError("Error waiting for the node group to become ready", waitErr.Error())
 	}
-	resp.Diagnostics.Append(checkFlavorVolume(ctx, plan.CloudNodegroupConfig, got.CloudNodegroupConfig)...)
+	if !plan.CloudNodegroupConfig.IsNull() {
+		resp.Diagnostics.Append(checkFlavorVolume(ctx, plan.CloudNodegroupConfig, got.CloudNodegroupConfig)...)
+	}
 }
 
 func (r *nodegroupResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -172,7 +196,11 @@ func (r *nodegroupResource) Update(ctx context.Context, req resource.UpdateReque
 		return
 	}
 
-	timeout, diags := plan.Timeouts.Update(ctx, nodegroupTimeouts.Update)
+	defaultTimeouts := nodegroupTimeouts
+	if !plan.DedicatedNodegroupConfig.IsNull() {
+		defaultTimeouts = dedicatedNodegroupTimeouts
+	}
+	timeout, diags := plan.Timeouts.Update(ctx, defaultTimeouts.Update)
 	resp.Diagnostics.Append(diags...)
 	client, _, diags := r.client(ctx, state.ProjectID, state.Pool.ValueString())
 	resp.Diagnostics.Append(diags...)

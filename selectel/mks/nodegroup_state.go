@@ -31,6 +31,8 @@ type nodegroupModel struct {
 	InstallNvidiaDevicePlugin types.Bool     `tfsdk:"install_nvidia_device_plugin"`
 	Preemptible               types.Bool     `tfsdk:"preemptible"`
 	CloudNodegroupConfig      types.Object   `tfsdk:"cloud_nodegroup_config"`
+	DedicatedNodegroupConfig  types.Object   `tfsdk:"dedicated_nodegroup_config"`
+	Cidr                      types.String   `tfsdk:"cidr"`
 	NodegroupType             types.String   `tfsdk:"nodegroup_type"`
 	Status                    types.String   `tfsdk:"status"`
 	Nodes                     types.List     `tfsdk:"nodes"`
@@ -56,6 +58,14 @@ type nodegroupCloudConfigModel struct {
 	VolumeGB    types.Int64  `tfsdk:"volume_gb"`
 	VolumeType  types.String `tfsdk:"volume_type"`
 	LocalVolume types.Bool   `tfsdk:"local_volume"`
+}
+
+type nodegroupDedicatedConfigModel struct {
+	ServiceUUID            types.String `tfsdk:"service_uuid"`
+	PricePlanUUID          types.String `tfsdk:"price_plan_uuid"`
+	RootSizeGB             types.Int64  `tfsdk:"root_size_gb"`
+	CreateStoragePartition types.Bool   `tfsdk:"create_storage_partition"`
+	Currency               types.String `tfsdk:"currency"`
 }
 
 // nodegroupID is the node group part of the <cluster_id>/<nodegroup_id> ID.
@@ -93,15 +103,37 @@ func expandNodegroupCreateOpts(ctx context.Context, plan nodegroupModel) (mkscli
 		opts.Taints = &taints
 	}
 
-	var cloud nodegroupCloudConfigModel
-	diags.Append(plan.CloudNodegroupConfig.As(ctx, &cloud, basetypes.ObjectAsOptions{UnhandledUnknownAsEmpty: true})...)
-	opts.CloudNodegroupConfig = &mksclient.CloudNodegroupConfig{
-		FlavorId:    cloud.FlavorID.ValueString(),
-		Cpus:        cloud.CPUs.ValueInt64(),
-		RamMb:       cloud.RAMMB.ValueInt64(),
-		VolumeGb:    cloud.VolumeGB.ValueInt64(),
-		VolumeType:  cloud.VolumeType.ValueString(),
-		LocalVolume: cloud.LocalVolume.ValueBool(),
+	if !plan.Cidr.IsNull() && !plan.Cidr.IsUnknown() {
+		opts.Cidr = plan.Cidr.ValueString()
+	}
+
+	if !plan.CloudNodegroupConfig.IsNull() {
+		var cloud nodegroupCloudConfigModel
+		diags.Append(plan.CloudNodegroupConfig.As(ctx, &cloud, basetypes.ObjectAsOptions{UnhandledUnknownAsEmpty: true})...)
+		opts.CloudNodegroupConfig = &mksclient.CloudNodegroupConfig{
+			FlavorId:    cloud.FlavorID.ValueString(),
+			Cpus:        cloud.CPUs.ValueInt64(),
+			RamMb:       cloud.RAMMB.ValueInt64(),
+			VolumeGb:    cloud.VolumeGB.ValueInt64(),
+			VolumeType:  cloud.VolumeType.ValueString(),
+			LocalVolume: cloud.LocalVolume.ValueBool(),
+		}
+
+		return opts, diags
+	}
+
+	var dedicated nodegroupDedicatedConfigModel
+	diags.Append(plan.DedicatedNodegroupConfig.As(ctx, &dedicated, basetypes.ObjectAsOptions{UnhandledUnknownAsEmpty: true})...)
+	opts.DedicatedNodegroupConfig = &mksclient.DedicatedNodegroupConfig{
+		ServiceUuid:            dedicated.ServiceUUID.ValueString(),
+		PricePlanUuid:          dedicated.PricePlanUUID.ValueString(),
+		CreateStoragePartition: knownBoolPointer(dedicated.CreateStoragePartition),
+	}
+	if !dedicated.RootSizeGB.IsUnknown() {
+		opts.DedicatedNodegroupConfig.RootSizeGb = dedicated.RootSizeGB.ValueInt64Pointer()
+	}
+	if !dedicated.Currency.IsNull() {
+		opts.DedicatedNodegroupConfig.Currency = new(mksclient.DedicatedNodegroupConfigCurrency(dedicated.Currency.ValueString()))
 	}
 
 	return opts, diags
@@ -169,10 +201,18 @@ func createdNodegroupID(before, after []mksclient.NodegroupListItem, opts mkscli
 			continue
 		}
 		created = append(created, ng.Id)
-		// The API returns neither cpus nor ram_mb, so only a configured flavor_id narrows the match.
-		flavorID := opts.CloudNodegroupConfig.FlavorId
-		if ng.Segment != opts.Segment || !maps.Equal(ng.Labels, valueOrZero(opts.Labels)) ||
-			flavorID != "" && (ng.CloudNodegroupConfig == nil || ng.CloudNodegroupConfig.FlavorId != flavorID) {
+		if ng.Segment != opts.Segment || !maps.Equal(ng.Labels, valueOrZero(opts.Labels)) {
+			continue
+		}
+		if opts.CloudNodegroupConfig != nil {
+			// The API returns neither cpus nor ram_mb, so only a configured flavor_id narrows the match.
+			flavorID := opts.CloudNodegroupConfig.FlavorId
+			if flavorID != "" && (ng.CloudNodegroupConfig == nil || ng.CloudNodegroupConfig.FlavorId != flavorID) {
+				continue
+			}
+		}
+		dedicated := opts.DedicatedNodegroupConfig
+		if dedicated != nil && (ng.DedicatedNodegroupConfig == nil || ng.DedicatedNodegroupConfig.ServiceUuid != dedicated.ServiceUuid) {
 			continue
 		}
 		matching = append(matching, ng.Id)
@@ -247,8 +287,29 @@ func (m *nodegroupModel) fromAPI(ctx context.Context, ng *mksclient.NodegroupDet
 	m.Nodes, d = types.ListValueFrom(ctx, types.ObjectType{AttrTypes: nodegroupNodeAttrTypes}, nodes)
 	diags.Append(d...)
 
+	m.CloudNodegroupConfig = types.ObjectNull(nodegroupCloudConfigAttrTypes)
+	m.DedicatedNodegroupConfig = types.ObjectNull(nodegroupDedicatedConfigAttrTypes)
+	m.Cidr = types.StringNull()
+	if ng.DedicatedNodegroupConfig != nil && ng.CloudNodegroupConfig == nil {
+		// The API never returns currency, so it comes from prior.
+		priorDedicated := nodegroupDedicatedConfigModel{Currency: types.StringNull()}
+		if !prior.DedicatedNodegroupConfig.IsNull() {
+			diags.Append(prior.DedicatedNodegroupConfig.As(ctx, &priorDedicated, basetypes.ObjectAsOptions{UnhandledUnknownAsEmpty: true})...)
+		}
+		m.DedicatedNodegroupConfig, d = types.ObjectValueFrom(ctx, nodegroupDedicatedConfigAttrTypes, nodegroupDedicatedConfigModel{
+			ServiceUUID:            types.StringValue(ng.DedicatedNodegroupConfig.ServiceUuid),
+			PricePlanUUID:          types.StringValue(ng.DedicatedNodegroupConfig.PricePlanUuid),
+			RootSizeGB:             types.Int64PointerValue(ng.DedicatedNodegroupConfig.RootSizeGb),
+			CreateStoragePartition: types.BoolPointerValue(ng.DedicatedNodegroupConfig.CreateStoragePartition),
+			Currency:               priorDedicated.Currency,
+		})
+		diags.Append(d...)
+		m.Cidr = types.StringPointerValue(ng.Cidr)
+
+		return diags
+	}
 	if ng.CloudNodegroupConfig == nil {
-		diags.AddError("Not a cloud node group", fmt.Sprintf("node group %s has no cloud_nodegroup_config: selectel_mks_nodegroup_v2 manages cloud node groups only", ng.Id))
+		diags.AddError("Unknown node group", fmt.Sprintf("node group %s has neither cloud_nodegroup_config nor dedicated_nodegroup_config", ng.Id))
 
 		return diags
 	}

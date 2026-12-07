@@ -367,10 +367,12 @@ func TestNodegroupMoveFromV1(t *testing.T) {
 				CloudNodegroupConfig: cloudConfigObject(map[string]attr.Value{
 					"flavor_id": types.StringValue("1351"), "volume_type": types.StringValue(""), "local_volume": types.BoolValue(true),
 				}),
-				NodegroupType: types.StringValue("STANDARD"),
-				Status:        types.StringValue("ACTIVE"),
-				Nodes:         nodesList("nodegroup-1", 1),
-				Timeouts:      nullTimeouts,
+				DedicatedNodegroupConfig: types.ObjectNull(nodegroupDedicatedConfigAttrTypes),
+				Cidr:                     types.StringNull(),
+				NodegroupType:            types.StringValue("STANDARD"),
+				Status:                   types.StringValue("ACTIVE"),
+				Nodes:                    nodesList("nodegroup-1", 1),
+				Timeouts:                 nullTimeouts,
 			}
 			if tt.want != nil {
 				tt.want(&want)

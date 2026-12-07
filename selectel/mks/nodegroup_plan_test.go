@@ -22,6 +22,7 @@ func nodegroupConfig() nodegroupModel {
 	m.ProjectID = types.StringNull()
 	m.UserData = types.StringNull()
 	m.InstallNvidiaDevicePlugin = types.BoolNull()
+	m.Cidr = types.StringNull()
 	m.NodegroupType = types.StringNull()
 	m.Status = types.StringNull()
 	m.Nodes = types.ListNull(types.ObjectType{AttrTypes: nodegroupNodeAttrTypes})
@@ -207,6 +208,121 @@ func TestNodegroupFlavorRules(t *testing.T) {
 					rule.ValidateInt64(context.Background(), validator.Int64Request{Path: p, PathExpression: e, ConfigValue: value, Config: config}, &resp)
 					diags.Append(resp.Diagnostics...)
 				}
+			}
+			if tt.want == "" {
+				assert.False(t, diags.HasError(), "%v", diags)
+
+				return
+			}
+			assertErrorContains(t, diags, tt.want)
+		})
+	}
+}
+
+func TestNodegroupValidateConfigDedicated(t *testing.T) {
+	r := &nodegroupResource{}
+	autoscaling := diag.NewAttributeErrorDiagnostic(path.Root("enable_autoscale"), "Autoscaling with a dedicated node group",
+		"Dedicated node groups do not support autoscaling: remove enable_autoscale, autoscale_min_nodes and autoscale_max_nodes.")
+	for _, tt := range []struct {
+		name   string
+		mutate func(m *nodegroupModel)
+		want   diag.Diagnostic
+	}{
+		{name: "a dedicated segment is not checked against the pool", mutate: func(_ *nodegroupModel) {}},
+		{name: "enable_autoscale is rejected", mutate: func(m *nodegroupModel) {
+			m.EnableAutoscale = types.BoolValue(true)
+		}, want: autoscaling},
+		{name: "autoscale_min_nodes is rejected", mutate: func(m *nodegroupModel) {
+			m.AutoscaleMinNodes = types.Int64Value(1)
+		}, want: autoscaling},
+		{name: "autoscale_max_nodes is rejected", mutate: func(m *nodegroupModel) {
+			m.AutoscaleMaxNodes = types.Int64Value(3)
+		}, want: autoscaling},
+		{name: "unknown autoscale limits are accepted", mutate: func(m *nodegroupModel) {
+			m.AutoscaleMinNodes, m.AutoscaleMaxNodes = types.Int64Unknown(), types.Int64Unknown()
+		}},
+		{name: "preemptible is rejected", mutate: func(m *nodegroupModel) {
+			m.Preemptible = types.BoolValue(true)
+		}, want: diag.NewAttributeErrorDiagnostic(path.Root("preemptible"), "Preemptible dedicated node group",
+			"Dedicated node groups cannot be preemptible: remove preemptible.")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			config := nodegroupConfig()
+			config.Segment = types.StringValue("MSK-1")
+			config.CloudNodegroupConfig = types.ObjectNull(nodegroupCloudConfigAttrTypes)
+			config.DedicatedNodegroupConfig = types.ObjectValueMust(nodegroupDedicatedConfigAttrTypes, map[string]attr.Value{
+				"service_uuid": types.StringValue("service-1"), "price_plan_uuid": types.StringValue("plan-1"),
+				"root_size_gb": types.Int64Null(), "create_storage_partition": types.BoolNull(), "currency": types.StringNull(),
+			})
+			tt.mutate(&config)
+			resp := resource.ValidateConfigResponse{}
+			r.ValidateConfig(context.Background(), resource.ValidateConfigRequest{
+				Config: tfsdk.Config(nodegroupStateOf(t, r, config)),
+			}, &resp)
+			if tt.want == nil {
+				assert.False(t, resp.Diagnostics.HasError(), "%v", resp.Diagnostics)
+
+				return
+			}
+			assert.Contains(t, resp.Diagnostics, tt.want)
+		})
+	}
+}
+
+func TestNodegroupConfigBlockRules(t *testing.T) {
+	r := &nodegroupResource{}
+	var s resource.SchemaResponse
+	r.Schema(context.Background(), resource.SchemaRequest{}, &s)
+	dedicated := types.ObjectValueMust(nodegroupDedicatedConfigAttrTypes, map[string]attr.Value{
+		"service_uuid": types.StringValue("service-1"), "price_plan_uuid": types.StringValue("plan-1"),
+		"root_size_gb": types.Int64Null(), "create_storage_partition": types.BoolNull(), "currency": types.StringNull(),
+	})
+	for _, tt := range []struct {
+		name      string
+		cloud     types.Object
+		dedicated types.Object
+		cidr      types.String
+		want      string
+	}{
+		{name: "a cloud block alone is accepted", cloud: cloudConfigObject(nil), dedicated: types.ObjectNull(nodegroupDedicatedConfigAttrTypes)},
+		{
+			name: "a dedicated block with cidr is accepted", cloud: types.ObjectNull(nodegroupCloudConfigAttrTypes), dedicated: dedicated,
+			cidr: types.StringValue("10.1.0.0/24"),
+		},
+		{name: "both blocks are rejected", cloud: cloudConfigObject(nil), dedicated: dedicated, want: "2 attributes specified"},
+		{
+			name: "neither block is rejected", cloud: types.ObjectNull(nodegroupCloudConfigAttrTypes),
+			dedicated: types.ObjectNull(nodegroupDedicatedConfigAttrTypes), want: "No attribute specified",
+		},
+		{
+			name: "cidr with the cloud block is rejected", cloud: cloudConfigObject(nil), dedicated: types.ObjectNull(nodegroupDedicatedConfigAttrTypes),
+			cidr: types.StringValue("10.1.0.0/24"), want: `Attribute "dedicated_nodegroup_config" must be specified when "cidr" is specified`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			model := nodegroupConfig()
+			model.CloudNodegroupConfig, model.DedicatedNodegroupConfig = tt.cloud, tt.dedicated
+			if !tt.cidr.IsNull() {
+				model.Cidr = tt.cidr
+			}
+			config := tfsdk.Config(nodegroupStateOf(t, r, model))
+
+			var diags diag.Diagnostics
+			for name, value := range map[string]types.Object{"cloud_nodegroup_config": tt.cloud, "dedicated_nodegroup_config": tt.dedicated} {
+				for _, rule := range s.Schema.Attributes[name].(schema.SingleNestedAttribute).Validators {
+					var resp validator.ObjectResponse
+					rule.ValidateObject(context.Background(), validator.ObjectRequest{
+						Path: path.Root(name), PathExpression: path.MatchRoot(name), ConfigValue: value, Config: config,
+					}, &resp)
+					diags.Append(resp.Diagnostics...)
+				}
+			}
+			for _, rule := range s.Schema.Attributes["cidr"].(schema.StringAttribute).Validators {
+				var resp validator.StringResponse
+				rule.ValidateString(context.Background(), validator.StringRequest{
+					Path: path.Root("cidr"), PathExpression: path.MatchRoot("cidr"), ConfigValue: model.Cidr, Config: config,
+				}, &resp)
+				diags.Append(resp.Diagnostics...)
 			}
 			if tt.want == "" {
 				assert.False(t, diags.HasError(), "%v", diags)

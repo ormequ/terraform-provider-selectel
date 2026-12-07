@@ -42,7 +42,7 @@ Blocks: map[string]schema.Block{
    на него ведёт ссылка в описании `region`.
 2. Общие атрибуты берите готовыми: `ID()`, `ProjectID()`, `Region()`, `Timeouts()`.
    У ресурса и data source с одним существительным описания совпадают дословно.
-3. Остальные атрибуты оборачивайте в `String`, `Int64`, `Bool`, `Map`, `Set` или `List`
+3. Остальные атрибуты оборачивайте в `String`, `Int64`, `Bool`, `Map`, `Set`, `List` или `SingleNested`
    **после** того, как заданы validators, default и plan modifiers.
 4. В `Field` пишите только то, что не следует из правил:
    - `Definition` — первое предложение;

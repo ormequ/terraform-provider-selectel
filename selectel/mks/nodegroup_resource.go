@@ -31,7 +31,6 @@ var nodegroupTimeouts = schemadoc.Timeouts{
 var dedicatedNodegroupTimeouts = schemadoc.Timeouts{
 	Create: 160 * time.Minute,
 	Update: 160 * time.Minute,
-	Delete: 60 * time.Minute,
 }
 
 // nodegroupLocks serialises the node group creates of one cluster, so the list

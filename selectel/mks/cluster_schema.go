@@ -82,7 +82,7 @@ func (r *clusterResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 	}
 
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Creates and manages a cluster in Managed Kubernetes using the v2 public API. " +
+		MarkdownDescription: "Creates and manages a Managed Kubernetes cluster using public API v2. " +
 			"For more information about Managed Kubernetes, see the [official Selectel documentation](https://docs.selectel.ru/en/managed-kubernetes/).\n\n" +
 			"When a `kube_version`, `kubernetes_options`, or `cni_cilium_settings` task fails, the API has already recorded the new values, " +
 			"so the next plan shows no change. Check `status`.",
@@ -216,7 +216,7 @@ func (r *clusterResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 				},
 			}),
 			"enable_patch_version_auto_upgrade": clusterDocs.Bool(optionalBool(), schemadoc.Field{
-				Definition: "Enables or disables automatic upgrade of the cluster to the latest patch version during the maintenance window. " +
+				Definition: "Enables or disables auto-upgrading of the cluster to the latest available Kubernetes patch version during the maintenance window. " +
 					"If omitted, the API enables it for all cluster types except `BASIC`. " +
 					"If `cluster_type` is `BASIC`, set this argument to `false` or omit it.",
 				Concept: schemadoc.Link{
@@ -272,7 +272,7 @@ func (r *clusterResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 						ElementType: types.StringType,
 						Default:     emptySet(),
 					}, schemadoc.Field{
-						Definition: "Set of feature gates enabled in the cluster.",
+						Definition: "Enables or disables feature gates for the cluster.",
 						Behavior: "A minor upgrade removes the feature gates that the new version does not have, " +
 							"so remove them from the configuration in the same change.",
 						Source: schemadoc.FromDataSource("selectel_mks_feature_gates_v2", "available feature gates"),
@@ -287,7 +287,7 @@ func (r *clusterResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 						ElementType: types.StringType,
 						Default:     emptySet(),
 					}, schemadoc.Field{
-						Definition: "Set of admission controllers enabled in the cluster.",
+						Definition: "Enables or disables admission controllers for the cluster.",
 						Behavior: "A minor upgrade removes the admission controllers that the new version does not have, " +
 							"so remove them from the configuration in the same change.",
 						Source: schemadoc.FromDataSource("selectel_mks_admission_controllers_v2", "available admission controllers"),
@@ -312,13 +312,13 @@ func (r *clusterResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 					"oidc": schema.SingleNestedAttribute{
 						Optional: true,
 						Computed: true,
-						MarkdownDescription: "Connection of an OpenID Connect (OIDC) provider to the cluster. " +
+						MarkdownDescription: "Connects an OpenID Connect (OIDC) provider to the cluster. " +
 							"Disabling OIDC clears its settings, so if `enabled` is `false`, the other arguments must be omitted. " +
 							"Learn more about [connecting an OIDC provider to the cluster](https://docs.selectel.ru/en/managed-kubernetes/clusters/access-to-cluster-with-oidc-provider/#connect-oidc-provider-to-cluster).",
 						PlanModifiers: []planmodifier.Object{objectplanmodifier.UseStateForUnknown()},
 						Attributes: map[string]schema.Attribute{
 							"enabled": clusterDocs.Bool(optionalBool(), schemadoc.Field{
-								Definition: "Enables or disables authentication with OIDC.",
+								Definition: "Enables or disables authentication with OpenID Connect in the cluster.",
 								Behavior:   "If omitted when the cluster is created, the value is `false`.",
 							}),
 							"provider_name": clusterDocs.String(oidcParam(""), schemadoc.Field{
@@ -349,9 +349,7 @@ func (r *clusterResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 								PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), trimmedStringKeep, oidcPlanModifier{}},
 							}, schemadoc.Field{
 								Definition: "Certificate in PEM format for the CA that signed your identity provider's web certificate. " +
-									"Optional if the certificate is issued by the public CA that Ubuntu by default considers trustworthy. " +
-									"Leading and trailing whitespace is ignored.",
-								Behavior: "If `enabled` is `false`, omit this argument.",
+									"Optional if the certificate is issued by the public CA that Ubuntu by default considers trustworthy.",
 							}),
 						},
 					},

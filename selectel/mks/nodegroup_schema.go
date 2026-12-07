@@ -73,7 +73,7 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 	blockChoice := schemadoc.ExactlyOneOf("cloud_nodegroup_config", "dedicated_nodegroup_config")
 
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Creates and manages a Managed Kubernetes node group of cloud or dedicated servers using public API v2. " +
+		MarkdownDescription: "Creates and manages a Managed Kubernetes node group of cloud or dedicated servers using the v2 public API. " +
 			"A cluster with `workers_type = \"CLOUD\"` takes only cloud node groups, and a cluster with `workers_type = \"DEDICATED\"` takes only dedicated node groups. " +
 			"For more information about node groups, see the [official Selectel documentation](https://docs.selectel.ru/en/managed-kubernetes/node-groups/).\n\n" +
 			"The API does not return `cpus` and `ram_mb`, so after an import of a node group created with them " +
@@ -168,7 +168,7 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 				Default:  schemadoc.StaticBool(false),
 			}, schemadoc.Field{
 				Definition: "Enables or disables autoscaling of the node group.",
-				Behavior:   "If `true`, set `autoscale_min_nodes` and `autoscale_max_nodes`.",
+				Behavior:   "If `true`, set `autoscale_min_nodes` and `autoscale_max_nodes`. Dedicated node groups do not support autoscaling.",
 				Concept: schemadoc.Link{
 					Title: "Autoscaling",
 					URL:   "https://docs.selectel.ru/en/managed-kubernetes/node-groups/autoscaling/",
@@ -176,11 +176,11 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 			}),
 			"autoscale_min_nodes": nodegroupDocs.Int64(autoscaleLimit, schemadoc.Field{
 				Definition: "Minimum number of worker nodes in the node group.",
-				Behavior:   "Required when `enable_autoscale` is `true`.",
+				Behavior:   "Required when `enable_autoscale` is `true`. Dedicated node groups do not support autoscaling.",
 			}),
 			"autoscale_max_nodes": nodegroupDocs.Int64(autoscaleLimit, schemadoc.Field{
 				Definition: "Maximum number of worker nodes in the node group.",
-				Behavior:   "Required when `enable_autoscale` is `true`.",
+				Behavior:   "Required when `enable_autoscale` is `true`. Dedicated node groups do not support autoscaling.",
 			}),
 			"user_data": nodegroupDocs.String(replacedString(), schemadoc.Field{
 				Definition: "Base64-encoded script that worker nodes run on the first boot.",
@@ -201,6 +201,7 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 				PlanModifiers: []planmodifier.Bool{schemadoc.BoolRequiresReplace()},
 			}, schemadoc.Field{
 				Definition: "Enables or disables the use of preemptible nodes for the node group.",
+				Behavior:   "Dedicated node groups cannot be preemptible.",
 				Concept: schemadoc.Link{
 					Title: "Preemptible node groups",
 					URL:   "https://docs.selectel.ru/en/managed-kubernetes/node-groups/preemptible-node-groups/",
@@ -298,6 +299,7 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 						PlanModifiers: []planmodifier.String{schemadoc.RequiresReplace()},
 					}, schemadoc.Field{
 						Definition: "Balance that pays for the dedicated servers.",
+						Behavior:   "If omitted, the API uses `main`.",
 					}),
 				},
 			}, schemadoc.Field{

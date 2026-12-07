@@ -116,7 +116,7 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 				PlanModifiers: []planmodifier.String{schemadoc.RequiresReplace()},
 			}, schemadoc.Field{
 				Definition: "Location of the nodes of the node group: for a cloud node group, a segment of `pool`, for example, `ru-7a`; " +
-					"for a dedicated node group, the location of the dedicated servers, for example, `SPB-2`.",
+					"for a dedicated node group, the location of the dedicated servers, for example, `SPB-2`, as returned by the `selectel_dedicated_location_v1` data source.",
 				Concept: schemadoc.LocationLink("available pool segments", "managed-kubernetes"),
 			}),
 			"nodes_count": nodegroupDocs.Int64(schema.Int64Attribute{
@@ -192,7 +192,7 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 			}),
 			"install_nvidia_device_plugin": nodegroupDocs.Bool(replacedBool(), schemadoc.Field{
 				Definition: "Enables or disables the installation of the NVIDIA Device Plugin and GPU drivers on the nodes.",
-				Behavior: "If omitted, the API enables it for a GPU flavor. " +
+				Behavior: "For a cloud node group, if omitted, the API enables it for a GPU flavor. " +
 					"For a cloud node group, if `true`, set `cloud_nodegroup_config.flavor_id` to a GPU flavor instead of `cpus` and `ram_mb`.",
 			}),
 			"preemptible": nodegroupDocs.Bool(schema.BoolAttribute{

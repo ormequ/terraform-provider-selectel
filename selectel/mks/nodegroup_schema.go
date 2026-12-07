@@ -312,7 +312,7 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 				Validators:    []validator.String{schemadoc.AlsoRequires("dedicated_nodegroup_config")},
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), schemadoc.RequiresReplace()},
 			}, schemadoc.Field{
-				Definition: "Subnet of the nodes of a dedicated node group in CIDR notation, for example, `10.1.0.0/24`.",
+				Definition: "Subnet of the nodes of a dedicated node group in CIDR notation, for example, `10.2.0.0/24`.",
 				Behavior:   "If omitted, the API picks a free `/24` subnet.",
 			}),
 			"nodegroup_type": nodegroupDocs.String(computedString(), schemadoc.Field{

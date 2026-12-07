@@ -733,10 +733,10 @@ func TestNodegroupDedicated(t *testing.T) {
 		fake, r := fakeNodegroupResource(t)
 
 		plan := dedicatedPlan()
-		plan.Cidr = types.StringValue("10.1.0.0/24")
+		plan.Cidr = types.StringValue("10.2.0.0/24")
 		got := mustCreateNodegroup(t, r, plan)
-		assert.Equal(t, "10.1.0.0/24", createBody(fake)["cidr"])
-		assert.Equal(t, types.StringValue("10.1.0.0/24"), got.Cidr)
+		assert.Equal(t, "10.2.0.0/24", createBody(fake)["cidr"])
+		assert.Equal(t, types.StringValue("10.2.0.0/24"), got.Cidr)
 	})
 	t.Run("a configured currency is sent and kept though the API does not return it", func(t *testing.T) {
 		fake, r := fakeNodegroupResource(t)

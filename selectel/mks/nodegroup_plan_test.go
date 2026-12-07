@@ -304,7 +304,7 @@ func TestNodegroupConfigBlockRules(t *testing.T) {
 		{name: "a cloud block alone is accepted", cloud: cloudConfigObject(nil), dedicated: types.ObjectNull(nodegroupDedicatedConfigAttrTypes)},
 		{
 			name: "a dedicated block with cidr is accepted", cloud: types.ObjectNull(nodegroupCloudConfigAttrTypes), dedicated: dedicated,
-			cidr: types.StringValue("10.1.0.0/24"),
+			cidr: types.StringValue("10.2.0.0/24"),
 		},
 		{name: "both blocks are rejected", cloud: cloudConfigObject(nil), dedicated: dedicated, want: "2 attributes specified"},
 		{
@@ -313,7 +313,7 @@ func TestNodegroupConfigBlockRules(t *testing.T) {
 		},
 		{
 			name: "cidr with the cloud block is rejected", cloud: cloudConfigObject(nil), dedicated: types.ObjectNull(nodegroupDedicatedConfigAttrTypes),
-			cidr: types.StringValue("10.1.0.0/24"), want: `Attribute "dedicated_nodegroup_config" must be specified when "cidr" is specified`,
+			cidr: types.StringValue("10.2.0.0/24"), want: `Attribute "dedicated_nodegroup_config" must be specified when "cidr" is specified`,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -202,7 +202,6 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 						PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), schemadoc.RequiresReplace()},
 					}, schemadoc.Field{
 						Definition: "Unique identifier of the flavor of the nodes.",
-						Behavior:   "If omitted, the API creates a flavor from `cpus` and `ram_mb`.",
 						Source:     schemadoc.FromOpenStackCLI("flavor ID", "openstack flavor list", "ID"),
 						Concept: schemadoc.Link{
 							Title: "Node group configurations",
@@ -229,8 +228,7 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 						PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown(), schemadoc.Int64RequiresReplace()},
 					}, schemadoc.Field{
 						Definition: "Size of the volume of each node in GB.",
-						Behavior: "A flavor with a local disk defines the size, so omit this argument with such a flavor: " +
-							"the API refuses a nonzero value and creates nothing, and `0` fails the apply after the node group is created.",
+						Behavior:   "A flavor with a local disk defines the size, so omit this argument with such a flavor.",
 					}),
 					"volume_type": nodegroupDocs.String(replacedString(), schemadoc.Field{
 						Definition: "Type of the network volume of each node in the `<type>.<segment>` format, for example, `fast.ru-7a`.",
@@ -242,8 +240,7 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 					}),
 					"local_volume": nodegroupDocs.Bool(replacedBool(), schemadoc.Field{
 						Definition: "Whether the nodes use a local volume instead of a network one.",
-						Behavior: "A flavor with a local disk sets it, so omit this argument with such a flavor: " +
-							"a different value fails the apply after the node group is created.",
+						Behavior:   "A flavor with a local disk sets it, so omit this argument with such a flavor.",
 					}),
 				},
 			},

@@ -67,13 +67,14 @@ func TestNodegroupValidateConfigRules(t *testing.T) {
 	}
 }
 
-func TestNodegroupValidateConfigSegmentInPool(t *testing.T) {
+func TestNodegroupModifyPlanSegmentInPool(t *testing.T) {
 	r := &nodegroupResource{}
 	for _, tt := range []struct {
-		name    string
-		pool    types.String
-		segment types.String
-		want    diag.Diagnostics
+		name      string
+		pool      types.String
+		segment   types.String
+		dedicated bool
+		want      diag.Diagnostics
 	}{
 		{name: "ru-7a is in ru-7", pool: types.StringValue("ru-7"), segment: types.StringValue("ru-7a")},
 		{name: "ru-10a-infer is in ru-10", pool: types.StringValue("ru-10"), segment: types.StringValue("ru-10a-infer")},
@@ -92,14 +93,24 @@ func TestNodegroupValidateConfigSegmentInPool(t *testing.T) {
 		{name: "null pool", pool: types.StringNull(), segment: types.StringValue("MSK-1")},
 		{name: "unknown pool", pool: types.StringUnknown(), segment: types.StringValue("MSK-1")},
 		{name: "unknown segment", pool: types.StringValue("ru-7"), segment: types.StringUnknown()},
+		{name: "a dedicated segment is not checked against the pool", pool: types.StringValue("ru-7"), segment: types.StringValue("MSK-1"), dedicated: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			config := nodegroupConfig()
 			config.Pool, config.Segment = tt.pool, tt.segment
-			resp := resource.ValidateConfigResponse{}
-			r.ValidateConfig(context.Background(), resource.ValidateConfigRequest{
-				Config: tfsdk.Config(nodegroupStateOf(t, r, config)),
-			}, &resp)
+			if tt.dedicated {
+				config.CloudNodegroupConfig = types.ObjectNull(nodegroupCloudConfigAttrTypes)
+				config.DedicatedNodegroupConfig = types.ObjectValueMust(nodegroupDedicatedConfigAttrTypes, map[string]attr.Value{
+					"service_uuid": types.StringValue("service-1"), "price_plan_uuid": types.StringValue("plan-1"),
+					"root_size_gb": types.Int64Null(), "create_storage_partition": types.BoolNull(), "currency": types.StringNull(),
+				})
+			}
+			req := resource.ModifyPlanRequest{
+				Config: tfsdk.Config(nodegroupStateOf(t, r, config)), Plan: tfsdk.Plan(nodegroupStateOf(t, r, config)),
+				State: emptyNodegroupState(t, r),
+			}
+			resp := resource.ModifyPlanResponse{Plan: req.Plan}
+			r.ModifyPlan(context.Background(), req, &resp)
 			assert.Equal(t, tt.want, resp.Diagnostics)
 		})
 	}
@@ -232,7 +243,6 @@ func TestNodegroupValidateConfigDedicated(t *testing.T) {
 		mutate func(m *nodegroupModel)
 		want   diag.Diagnostic
 	}{
-		{name: "a dedicated segment is not checked against the pool", mutate: func(_ *nodegroupModel) {}},
 		{name: "enable_autoscale is rejected", mutate: func(m *nodegroupModel) {
 			m.EnableAutoscale = types.BoolValue(true)
 		}, want: autoscaling},

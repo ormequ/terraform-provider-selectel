@@ -42,7 +42,20 @@ func (r *nodegroupResource) ValidateConfig(ctx context.Context, req resource.Val
 				"Dedicated node groups cannot be preemptible: remove preemptible.")
 		}
 	}
-	if !config.CloudNodegroupConfig.IsNull() &&
+}
+
+func (r *nodegroupResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+
+	var config nodegroupModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	// Terraform validates the config with root module variables unknown, so the pool is checked here.
+	if !config.CloudNodegroupConfig.IsNull() && !config.CloudNodegroupConfig.IsUnknown() &&
 		!config.Pool.IsNull() && !config.Pool.IsUnknown() && !config.Segment.IsNull() && !config.Segment.IsUnknown() {
 		pool, segment := config.Pool.ValueString(), config.Segment.ValueString()
 		zone, inPool := strings.CutPrefix(segment, pool)
@@ -52,10 +65,7 @@ func (r *nodegroupResource) ValidateConfig(ctx context.Context, req resource.Val
 				fmt.Sprintf("segment %q is not in pool %q: want a segment of the pool, for example, %sa.", segment, pool, pool))
 		}
 	}
-}
-
-func (r *nodegroupResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
-	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+	if req.State.Raw.IsNull() {
 		return
 	}
 

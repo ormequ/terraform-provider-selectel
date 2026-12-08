@@ -58,9 +58,7 @@ func (r *nodegroupResource) ModifyPlan(ctx context.Context, req resource.ModifyP
 	if !config.CloudNodegroupConfig.IsNull() && !config.CloudNodegroupConfig.IsUnknown() &&
 		!config.Pool.IsNull() && !config.Pool.IsUnknown() && !config.Segment.IsNull() && !config.Segment.IsUnknown() {
 		pool, segment := config.Pool.ValueString(), config.Segment.ValueString()
-		zone, inPool := strings.CutPrefix(segment, pool)
-		// The zone letter keeps ru-10a out of ru-1.
-		if !inPool || zone == "" || zone[0] < 'a' || zone[0] > 'z' {
+		if !strings.HasPrefix(segment, pool) {
 			resp.Diagnostics.AddAttributeError(path.Root("segment"), "Segment not in pool",
 				fmt.Sprintf("segment %q is not in pool %q: want a segment of the pool, for example, %sa.", segment, pool, pool))
 		}

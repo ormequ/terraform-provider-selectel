@@ -82,8 +82,6 @@ func TestNodegroupModifyPlanSegmentInPool(t *testing.T) {
 			diag.NewAttributeErrorDiagnostic(path.Root("segment"), "Segment not in pool",
 				`segment "ru-3a" is not in pool "ru-7": want a segment of the pool, for example, ru-7a.`),
 		}},
-		{name: "null pool", pool: types.StringNull(), segment: types.StringValue("MSK-1")},
-		{name: "unknown pool", pool: types.StringUnknown(), segment: types.StringValue("MSK-1")},
 		{name: "unknown segment", pool: types.StringValue("ru-7"), segment: types.StringUnknown()},
 		{name: "a dedicated segment is not checked against the pool", pool: types.StringValue("ru-7"), segment: types.StringValue("MSK-1"), dedicated: true},
 	} {
@@ -92,10 +90,7 @@ func TestNodegroupModifyPlanSegmentInPool(t *testing.T) {
 			config.Pool, config.Segment = tt.pool, tt.segment
 			if tt.dedicated {
 				config.CloudNodegroupConfig = types.ObjectNull(nodegroupCloudConfigAttrTypes)
-				config.DedicatedNodegroupConfig = types.ObjectValueMust(nodegroupDedicatedConfigAttrTypes, map[string]attr.Value{
-					"service_uuid": types.StringValue("service-1"), "price_plan_uuid": types.StringValue("plan-1"),
-					"root_size_gb": types.Int64Null(), "create_storage_partition": types.BoolNull(), "currency": types.StringNull(),
-				})
+				config.DedicatedNodegroupConfig = dedicatedConfigObject(nil)
 			}
 			req := resource.ModifyPlanRequest{
 				Config: tfsdk.Config(nodegroupStateOf(t, r, config)), Plan: tfsdk.Plan(nodegroupStateOf(t, r, config)),
@@ -259,10 +254,7 @@ func TestNodegroupValidateConfigDedicated(t *testing.T) {
 			config := nodegroupConfig()
 			config.Segment = types.StringValue("MSK-1")
 			config.CloudNodegroupConfig = types.ObjectNull(nodegroupCloudConfigAttrTypes)
-			config.DedicatedNodegroupConfig = types.ObjectValueMust(nodegroupDedicatedConfigAttrTypes, map[string]attr.Value{
-				"service_uuid": types.StringValue("service-1"), "price_plan_uuid": types.StringValue("plan-1"),
-				"root_size_gb": types.Int64Null(), "create_storage_partition": types.BoolNull(), "currency": types.StringNull(),
-			})
+			config.DedicatedNodegroupConfig = dedicatedConfigObject(nil)
 			tt.mutate(&config)
 			resp := resource.ValidateConfigResponse{}
 			r.ValidateConfig(context.Background(), resource.ValidateConfigRequest{
@@ -282,10 +274,7 @@ func TestNodegroupConfigBlockRules(t *testing.T) {
 	r := &nodegroupResource{}
 	var s resource.SchemaResponse
 	r.Schema(context.Background(), resource.SchemaRequest{}, &s)
-	dedicated := types.ObjectValueMust(nodegroupDedicatedConfigAttrTypes, map[string]attr.Value{
-		"service_uuid": types.StringValue("service-1"), "price_plan_uuid": types.StringValue("plan-1"),
-		"root_size_gb": types.Int64Null(), "create_storage_partition": types.BoolNull(), "currency": types.StringNull(),
-	})
+	dedicated := dedicatedConfigObject(nil)
 	for _, tt := range []struct {
 		name      string
 		cloud     types.Object

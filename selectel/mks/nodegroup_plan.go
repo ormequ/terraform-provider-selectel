@@ -56,7 +56,7 @@ func (r *nodegroupResource) ModifyPlan(ctx context.Context, req resource.ModifyP
 	}
 	// Terraform validates the config with root module variables unknown, so the pool is checked here.
 	if !config.CloudNodegroupConfig.IsNull() && !config.CloudNodegroupConfig.IsUnknown() &&
-		!config.Pool.IsNull() && !config.Pool.IsUnknown() && !config.Segment.IsNull() && !config.Segment.IsUnknown() {
+		!config.Pool.IsUnknown() && !config.Segment.IsUnknown() {
 		pool, segment := config.Pool.ValueString(), config.Segment.ValueString()
 		if !strings.HasPrefix(segment, pool) {
 			resp.Diagnostics.AddAttributeError(path.Root("segment"), "Segment not in pool",

@@ -30,6 +30,7 @@ type nodegroupModel struct {
 	UserData                  types.String   `tfsdk:"user_data"`
 	InstallNvidiaDevicePlugin types.Bool     `tfsdk:"install_nvidia_device_plugin"`
 	Preemptible               types.Bool     `tfsdk:"preemptible"`
+	UpdateStrategy            types.Object   `tfsdk:"update_strategy"`
 	CloudNodegroupConfig      types.Object   `tfsdk:"cloud_nodegroup_config"`
 	DedicatedNodegroupConfig  types.Object   `tfsdk:"dedicated_nodegroup_config"`
 	Cidr                      types.String   `tfsdk:"cidr"`
@@ -58,6 +59,12 @@ type nodegroupCloudConfigModel struct {
 	VolumeGB    types.Int64  `tfsdk:"volume_gb"`
 	VolumeType  types.String `tfsdk:"volume_type"`
 	LocalVolume types.Bool   `tfsdk:"local_volume"`
+}
+
+type nodegroupUpdateStrategyModel struct {
+	Method         types.String `tfsdk:"method"`
+	MaxUnavailable types.Int64  `tfsdk:"max_unavailable"`
+	MaxSurge       types.Int64  `tfsdk:"max_surge"`
 }
 
 type nodegroupDedicatedConfigModel struct {
@@ -102,6 +109,18 @@ func expandNodegroupCreateOpts(ctx context.Context, plan nodegroupModel) (mkscli
 		taints, d := expandNodegroupTaints(ctx, plan.Taints)
 		diags.Append(d...)
 		opts.Taints = &taints
+	}
+
+	if !plan.UpdateStrategy.IsNull() && !plan.UpdateStrategy.IsUnknown() {
+		var strategy nodegroupUpdateStrategyModel
+		diags.Append(plan.UpdateStrategy.As(ctx, &strategy, basetypes.ObjectAsOptions{UnhandledUnknownAsEmpty: true})...)
+		opts.UpdateStrategy = &mksclient.NodegroupUpdateStrategyCreate{
+			MaxUnavailable: knownInt64Pointer(strategy.MaxUnavailable),
+			MaxSurge:       knownInt64Pointer(strategy.MaxSurge),
+		}
+		if !strategy.Method.IsNull() && !strategy.Method.IsUnknown() {
+			opts.UpdateStrategy.Method = new(mksclient.NodegroupUpdateStrategyCreateMethod(strategy.Method.ValueString()))
+		}
 	}
 
 	if !plan.CloudNodegroupConfig.IsNull() {
@@ -168,6 +187,23 @@ func expandNodegroupPatch(ctx context.Context, plan, state nodegroupModel) (mksc
 		}
 		changed = true
 	}
+	if !plan.UpdateStrategy.Equal(state.UpdateStrategy) && !plan.UpdateStrategy.IsNull() && !plan.UpdateStrategy.IsUnknown() {
+		// The API cannot change the method, which replaces the node group instead.
+		var planned, current nodegroupUpdateStrategyModel
+		diags.Append(plan.UpdateStrategy.As(ctx, &planned, basetypes.ObjectAsOptions{UnhandledUnknownAsEmpty: true})...)
+		diags.Append(state.UpdateStrategy.As(ctx, &current, basetypes.ObjectAsOptions{UnhandledNullAsEmpty: true})...)
+		update := mksclient.NodegroupUpdateStrategyUpdate{}
+		if !planned.MaxUnavailable.Equal(current.MaxUnavailable) {
+			update.MaxUnavailable = knownInt64Pointer(planned.MaxUnavailable)
+		}
+		if !planned.MaxSurge.Equal(current.MaxSurge) {
+			update.MaxSurge = knownInt64Pointer(planned.MaxSurge)
+		}
+		if update.MaxUnavailable != nil || update.MaxSurge != nil {
+			patch.UpdateStrategy = &update
+			changed = true
+		}
+	}
 
 	return patch, changed, diags
 }
@@ -223,7 +259,7 @@ func createdNodegroupID(before, after []mksclient.NodegroupListItem, opts mkscli
 }
 
 func (m *nodegroupModel) fromAPI(ctx context.Context, ng *mksclient.NodegroupDetailed, prior nodegroupModel, applied bool) diag.Diagnostics {
-	var diags diag.Diagnostics
+	var diags, d diag.Diagnostics
 
 	m.ID = types.StringValue(ng.ClusterId + "/" + ng.Id)
 	m.ClusterID = types.StringValue(ng.ClusterId)
@@ -243,10 +279,15 @@ func (m *nodegroupModel) fromAPI(ctx context.Context, ng *mksclient.NodegroupDet
 	m.UserData = types.StringValue(ng.UserData)
 	m.InstallNvidiaDevicePlugin = types.BoolValue(ng.InstallNvidiaDevicePlugin)
 	m.Preemptible = types.BoolValue(ng.Preemptible)
+	m.UpdateStrategy, d = types.ObjectValueFrom(ctx, nodegroupUpdateStrategyAttrTypes, nodegroupUpdateStrategyModel{
+		Method:         types.StringValue(string(ng.UpdateStrategy.Method)),
+		MaxUnavailable: types.Int64Value(ng.UpdateStrategy.MaxUnavailable),
+		MaxSurge:       types.Int64Value(ng.UpdateStrategy.MaxSurge),
+	})
+	diags.Append(d...)
 	m.NodegroupType = types.StringValue(string(ng.NodegroupType))
 	m.Status = types.StringValue(string(ng.Status))
 
-	var d diag.Diagnostics
 	m.Labels = types.MapNull(types.StringType)
 	if len(ng.Labels) > 0 {
 		m.Labels, d = types.MapValueFrom(ctx, types.StringType, ng.Labels)

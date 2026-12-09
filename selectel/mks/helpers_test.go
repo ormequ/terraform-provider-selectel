@@ -225,6 +225,14 @@ func cloudConfigObject(overrides map[string]attr.Value) types.Object {
 	return types.ObjectValueMust(nodegroupCloudConfigAttrTypes, values)
 }
 
+func updateStrategyObject(method string, maxUnavailable, maxSurge int64) types.Object {
+	return types.ObjectValueMust(nodegroupUpdateStrategyAttrTypes, map[string]attr.Value{
+		"method":          types.StringValue(method),
+		"max_unavailable": types.Int64Value(maxUnavailable),
+		"max_surge":       types.Int64Value(maxSurge),
+	})
+}
+
 func dedicatedConfigObject(overrides map[string]attr.Value) types.Object {
 	values := map[string]attr.Value{
 		"service_uuid": types.StringValue("service-1"), "price_plan_uuid": types.StringValue("plan-1"),
@@ -266,6 +274,7 @@ func nodegroupState() nodegroupModel {
 		Preemptible:               types.BoolValue(false),
 		CloudNodegroupConfig:      cloudConfigObject(nil),
 		DedicatedNodegroupConfig:  types.ObjectNull(nodegroupDedicatedConfigAttrTypes),
+		UpdateStrategy:            types.ObjectNull(nodegroupUpdateStrategyAttrTypes),
 		Cidr:                      types.StringNull(),
 		NodegroupType:             types.StringValue("STANDARD"),
 		Status:                    types.StringValue("ACTIVE"),
@@ -281,6 +290,7 @@ func nodegroupPlan() nodegroupModel {
 	m.UserData = types.StringUnknown()
 	m.InstallNvidiaDevicePlugin = types.BoolUnknown()
 	m.Cidr = types.StringUnknown()
+	m.UpdateStrategy = types.ObjectUnknown(nodegroupUpdateStrategyAttrTypes)
 	m.NodegroupType = types.StringUnknown()
 	m.Status = types.StringUnknown()
 	m.Nodes = types.ListUnknown(types.ObjectType{AttrTypes: nodegroupNodeAttrTypes})

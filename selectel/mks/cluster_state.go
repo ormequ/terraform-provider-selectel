@@ -364,6 +364,15 @@ func knownBoolPointer(v types.Bool) *bool {
 	return v.ValueBoolPointer()
 }
 
+// knownInt64Pointer returns nil for an unknown int64, as knownBoolPointer does.
+func knownInt64Pointer(v types.Int64) *int64 {
+	if v.IsUnknown() {
+		return nil
+	}
+
+	return v.ValueInt64Pointer()
+}
+
 // plannedState saves the plan with its unknown values as null, so Terraform
 // keeps a created cluster it could not read instead of losing it.
 func plannedState(plan tfsdk.Plan, state *tfsdk.State) diag.Diagnostics {

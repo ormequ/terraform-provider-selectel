@@ -613,6 +613,13 @@ func (f *fakeAPI) createNodegroups(w http.ResponseWriter, r *http.Request) {
 			NodegroupType:             mksclient.NodegroupDetailedNodegroupTypeSTANDARD,
 			CloudNodegroupConfig:      config,
 			Status:                    "PENDING_CREATE",
+			UpdateStrategy:            mksclient.NodegroupUpdateStrategy{Method: mksclient.InPlace, MaxUnavailable: 1},
+		}
+		if opts.UpdateStrategy != nil {
+			strategy := *opts.UpdateStrategy
+			ng.UpdateStrategy.Method = mksclient.NodegroupUpdateStrategyMethod(valueOrT(strategy.Method, mksclient.NodegroupUpdateStrategyCreateMethodInPlace))
+			ng.UpdateStrategy.MaxUnavailable = valueOrT(strategy.MaxUnavailable, 1)
+			ng.UpdateStrategy.MaxSurge = valueOrZero(strategy.MaxSurge)
 		}
 		if opts.DedicatedNodegroupConfig != nil {
 			dedicated := *opts.DedicatedNodegroupConfig
@@ -682,6 +689,10 @@ func (f *fakeAPI) patchNodegroup(w http.ResponseWriter, r *http.Request) {
 	}
 	if opts.AutoscaleMaxNodes != nil {
 		ng.AutoscaleMaxNodes = new(int64(*opts.AutoscaleMaxNodes))
+	}
+	if opts.UpdateStrategy != nil {
+		ng.UpdateStrategy.MaxUnavailable = valueOrT(opts.UpdateStrategy.MaxUnavailable, ng.UpdateStrategy.MaxUnavailable)
+		ng.UpdateStrategy.MaxSurge = valueOrT(opts.UpdateStrategy.MaxSurge, ng.UpdateStrategy.MaxSurge)
 	}
 	f.nodegroups[id] = ng
 

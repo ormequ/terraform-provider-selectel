@@ -9,6 +9,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -37,6 +38,11 @@ var (
 		"volume_gb":    types.Int64Type,
 		"volume_type":  types.StringType,
 		"local_volume": types.BoolType,
+	}
+	nodegroupUpdateStrategyAttrTypes = map[string]attr.Type{
+		"method":          types.StringType,
+		"max_unavailable": types.Int64Type,
+		"max_surge":       types.Int64Type,
 	}
 	nodegroupDedicatedConfigAttrTypes = map[string]attr.Type{
 		"service_uuid":             types.StringType,
@@ -207,6 +213,47 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 					Title: "Preemptible node groups",
 					URL:   "https://docs.selectel.ru/en/managed-kubernetes/node-groups/preemptible-node-groups/",
 				},
+			}),
+			"update_strategy": nodegroupDocs.SingleNested(schema.SingleNestedAttribute{
+				Optional:      true,
+				Computed:      true,
+				PlanModifiers: []planmodifier.Object{objectplanmodifier.UseStateForUnknown()},
+				Attributes: map[string]schema.Attribute{
+					"method": nodegroupDocs.String(schema.StringAttribute{
+						Optional: true,
+						Computed: true,
+						Validators: []validator.String{
+							schemadoc.OneOf(string(mksclient.InPlace), string(mksclient.Replace)),
+						},
+						PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), schemadoc.RequiresReplace()},
+					}, schemadoc.Field{
+						Definition: "Way the API updates the nodes: `in_place` updates the existing nodes, and `replace` replaces them with new ones.",
+						Behavior: "If omitted, the API uses the default of the region. " +
+							"For clusters with Kubernetes below 1.28, only `replace` is available.",
+					}),
+					"max_unavailable": nodegroupDocs.Int64(schema.Int64Attribute{
+						Optional:      true,
+						Computed:      true,
+						Validators:    []validator.Int64{schemadoc.AtLeast(0)},
+						PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
+					}, schemadoc.Field{
+						Definition: "Maximum number of nodes that can be unavailable at the same time during an update.",
+						Behavior:   "If omitted on creation, the API uses `1`. The sum with `max_surge` must be greater than zero.",
+					}),
+					"max_surge": nodegroupDocs.Int64(schema.Int64Attribute{
+						Optional:      true,
+						Computed:      true,
+						Validators:    []validator.Int64{schemadoc.AtLeast(0)},
+						PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
+					}, schemadoc.Field{
+						Definition: "Maximum number of extra nodes that can be created at the same time during an update.",
+						Behavior:   "If omitted on creation, the API uses `0`. The sum with `max_unavailable` must be greater than zero.",
+					}),
+				},
+			}, schemadoc.Field{
+				Definition: "Strategy of the node updates.",
+				Behavior: "Dedicated node groups do not support it: the API always uses `in_place` with " +
+					"`max_unavailable` set to `1` and `max_surge` set to `0`.",
 			}),
 			"cloud_nodegroup_config": nodegroupDocs.SingleNested(schema.SingleNestedAttribute{
 				Optional:   true,

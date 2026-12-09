@@ -343,6 +343,7 @@ func TestNodegroupMoveFromV1(t *testing.T) {
 					CloudNodegroupConfig: &mksclient.CloudNodegroupConfigInfo{
 						FlavorId: "1351", VolumeGb: 32, LocalVolume: true,
 					},
+					UpdateStrategy: mksclient.NodegroupUpdateStrategy{Method: mksclient.InPlace, MaxUnavailable: 1},
 				}
 				setFakeNodes(ng, 1)
 				if tt.api != nil {
@@ -364,6 +365,7 @@ func TestNodegroupMoveFromV1(t *testing.T) {
 				UserData:                  types.StringValue(""),
 				InstallNvidiaDevicePlugin: types.BoolValue(false),
 				Preemptible:               types.BoolValue(false),
+				UpdateStrategy:            types.ObjectNull(nodegroupUpdateStrategyAttrTypes),
 				CloudNodegroupConfig: cloudConfigObject(map[string]attr.Value{
 					"flavor_id": types.StringValue("1351"), "volume_type": types.StringValue(""), "local_volume": types.BoolValue(true),
 				}),
@@ -383,6 +385,7 @@ func TestNodegroupMoveFromV1(t *testing.T) {
 			state, diags := readNodegroup(t, r, moved)
 			require.False(t, diags.HasError(), "%v", diags)
 			assert.Equal(t, []string{"ru-7"}, r.config.(*testProviderConfig).gotPool)
+			want.UpdateStrategy = updateStrategyObject("in_place", 1, 0)
 			assert.Equal(t, want, readNodegroupModel(t, state))
 		})
 	}

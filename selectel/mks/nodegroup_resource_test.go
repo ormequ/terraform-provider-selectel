@@ -82,7 +82,22 @@ func TestNodegroupCreateSendsFields(t *testing.T) {
 	assert.Equal(t, plan.Labels, got.Labels)
 	assert.Equal(t, plan.Taints, got.Taints)
 	assert.Equal(t, plan.CloudNodegroupConfig, got.CloudNodegroupConfig)
+	assert.Equal(t, updateStrategyObject("in_place", 1, 0), got.UpdateStrategy)
 	assert.Equal(t, []string{"ru-7"}, r.config.(*testProviderConfig).gotPool)
+}
+
+func TestNodegroupCreateSendsTheConfiguredUpdateStrategy(t *testing.T) {
+	fake, r := fakeNodegroupResource(t)
+
+	plan := nodegroupPlan()
+	plan.UpdateStrategy = types.ObjectValueMust(nodegroupUpdateStrategyAttrTypes, map[string]attr.Value{
+		"method": types.StringValue("replace"), "max_unavailable": types.Int64Unknown(), "max_surge": types.Int64Value(2),
+	})
+	got := mustCreateNodegroup(t, r, plan)
+
+	body := fake.lastBody(routeCreateNodegroup)["nodegroups"].([]any)[0].(map[string]any)
+	assert.Equal(t, map[string]any{"method": "replace", "max_surge": float64(2)}, body["update_strategy"])
+	assert.Equal(t, updateStrategyObject("replace", 1, 2), got.UpdateStrategy)
 }
 
 func TestNodegroupProjectID(t *testing.T) {
@@ -308,6 +323,9 @@ func TestNodegroupUpdate(t *testing.T) {
 		{name: "the autoscale fields go together", mutate: func(m *nodegroupModel) {
 			m.EnableAutoscale, m.AutoscaleMinNodes, m.AutoscaleMaxNodes = types.BoolValue(true), types.Int64Value(1), types.Int64Value(4)
 		}, wantPatch: map[string]any{"enable_autoscale": true, "autoscale_min_nodes": float64(1), "autoscale_max_nodes": float64(4)}},
+		{name: "only the changed update strategy limit goes", mutate: func(m *nodegroupModel) {
+			m.UpdateStrategy = updateStrategyObject("in_place", 1, 1)
+		}, wantPatch: map[string]any{"update_strategy": map[string]any{"max_surge": float64(1)}}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			fake, r := fakeNodegroupResource(t)
@@ -335,6 +353,7 @@ func TestNodegroupUpdate(t *testing.T) {
 			assert.Equal(t, plan.NodesCount, got.NodesCount)
 			assert.Equal(t, plan.Labels, got.Labels)
 			assert.Equal(t, plan.Taints, got.Taints)
+			assert.Equal(t, plan.UpdateStrategy, got.UpdateStrategy)
 			assert.Equal(t, types.StringValue("ACTIVE"), got.Status)
 		})
 	}

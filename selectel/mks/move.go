@@ -270,6 +270,7 @@ func moveNodegroupV1State(ctx context.Context, req resource.MoveStateRequest, re
 		UserData:                  types.StringPointerValue(v1.UserData),
 		InstallNvidiaDevicePlugin: types.BoolPointerValue(v1.InstallNvidiaDevicePlugin),
 		Preemptible:               types.BoolPointerValue(v1.Preemptible),
+		UpdateStrategy:            types.ObjectNull(nodegroupUpdateStrategyAttrTypes),
 		CloudNodegroupConfig:      cloud,
 		DedicatedNodegroupConfig:  types.ObjectNull(nodegroupDedicatedConfigAttrTypes),
 		Cidr:                      types.StringNull(),

@@ -85,6 +85,7 @@ func expandNodegroupCreateOpts(ctx context.Context, plan nodegroupModel) (mkscli
 		InstallNvidiaDevicePlugin: knownBoolPointer(plan.InstallNvidiaDevicePlugin),
 		Preemptible:               plan.Preemptible.ValueBool(),
 		UserData:                  plan.UserData.ValueString(),
+		Cidr:                      plan.Cidr.ValueString(),
 	}
 	if plan.NodesCount.IsUnknown() {
 		// Only with autoscaling, see ValidateConfig.
@@ -101,10 +102,6 @@ func expandNodegroupCreateOpts(ctx context.Context, plan nodegroupModel) (mkscli
 		taints, d := expandNodegroupTaints(ctx, plan.Taints)
 		diags.Append(d...)
 		opts.Taints = &taints
-	}
-
-	if !plan.Cidr.IsNull() && !plan.Cidr.IsUnknown() {
-		opts.Cidr = plan.Cidr.ValueString()
 	}
 
 	if !plan.CloudNodegroupConfig.IsNull() {
@@ -290,7 +287,7 @@ func (m *nodegroupModel) fromAPI(ctx context.Context, ng *mksclient.NodegroupDet
 	m.CloudNodegroupConfig = types.ObjectNull(nodegroupCloudConfigAttrTypes)
 	m.DedicatedNodegroupConfig = types.ObjectNull(nodegroupDedicatedConfigAttrTypes)
 	m.Cidr = types.StringNull()
-	if ng.DedicatedNodegroupConfig != nil && ng.CloudNodegroupConfig == nil {
+	if ng.DedicatedNodegroupConfig != nil {
 		// The API never returns currency, so it comes from prior.
 		priorDedicated := nodegroupDedicatedConfigModel{Currency: types.StringNull()}
 		if !prior.DedicatedNodegroupConfig.IsNull() {

@@ -296,7 +296,7 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 					}),
 					"currency": nodegroupDocs.String(schema.StringAttribute{
 						Optional:      true,
-						Validators:    []validator.String{schemadoc.OneOf("main", "bonus")},
+						Validators:    []validator.String{schemadoc.OneOf(string(mksclient.Main), string(mksclient.Bonus))},
 						PlanModifiers: []planmodifier.String{schemadoc.RequiresReplace()},
 					}, schemadoc.Field{
 						Definition: "Balance that pays for the dedicated servers.",

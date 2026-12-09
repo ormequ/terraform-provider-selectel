@@ -222,6 +222,16 @@ func cloudConfigObject(overrides map[string]attr.Value) types.Object {
 	return types.ObjectValueMust(nodegroupCloudConfigAttrTypes, values)
 }
 
+func dedicatedConfigObject(overrides map[string]attr.Value) types.Object {
+	values := map[string]attr.Value{
+		"service_uuid": types.StringValue("service-1"), "price_plan_uuid": types.StringValue("plan-1"),
+		"root_size_gb": types.Int64Null(), "create_storage_partition": types.BoolNull(), "currency": types.StringNull(),
+	}
+	maps.Copy(values, overrides)
+
+	return types.ObjectValueMust(nodegroupDedicatedConfigAttrTypes, values)
+}
+
 func nodesList(nodegroupID string, count int) types.List {
 	nodes := make([]attr.Value, 0, count)
 	for i := range count {

@@ -101,6 +101,7 @@ type relationValidator interface {
 	validator.Bool
 	validator.Int64
 	validator.Map
+	validator.Object
 	validator.String
 }
 

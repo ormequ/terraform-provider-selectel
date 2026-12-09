@@ -217,7 +217,7 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 			"update_strategy": nodegroupDocs.SingleNested(schema.SingleNestedAttribute{
 				Optional:      true,
 				Computed:      true,
-				PlanModifiers: []planmodifier.Object{objectplanmodifier.UseStateForUnknown()},
+				PlanModifiers: []planmodifier.Object{objectplanmodifier.UseNonNullStateForUnknown()},
 				Attributes: map[string]schema.Attribute{
 					"method": nodegroupDocs.String(schema.StringAttribute{
 						Optional: true,
@@ -225,7 +225,7 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 						Validators: []validator.String{
 							schemadoc.OneOf(string(mksclient.InPlace), string(mksclient.Replace)),
 						},
-						PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), schemadoc.RequiresReplace()},
+						PlanModifiers: []planmodifier.String{stringplanmodifier.UseNonNullStateForUnknown(), schemadoc.RequiresReplace()},
 					}, schemadoc.Field{
 						Definition: "Way the API updates the nodes: `in_place` updates the existing nodes, and `replace` replaces them with new ones.",
 						Behavior: "If omitted, the API uses the default of the region. " +
@@ -235,7 +235,7 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 						Optional:      true,
 						Computed:      true,
 						Validators:    []validator.Int64{schemadoc.AtLeast(0)},
-						PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
+						PlanModifiers: []planmodifier.Int64{int64planmodifier.UseNonNullStateForUnknown()},
 					}, schemadoc.Field{
 						Definition: "Maximum number of nodes that can be unavailable at the same time during an update.",
 						Behavior:   "If omitted on creation, the API uses `1`. The sum with `max_surge` must be greater than zero.",
@@ -244,7 +244,7 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 						Optional:      true,
 						Computed:      true,
 						Validators:    []validator.Int64{schemadoc.AtLeast(0)},
-						PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
+						PlanModifiers: []planmodifier.Int64{int64planmodifier.UseNonNullStateForUnknown()},
 					}, schemadoc.Field{
 						Definition: "Maximum number of extra nodes that can be created at the same time during an update.",
 						Behavior:   "If omitted on creation, the API uses `0`. The sum with `max_unavailable` must be greater than zero.",
@@ -254,6 +254,10 @@ func (r *nodegroupResource) Schema(ctx context.Context, _ resource.SchemaRequest
 				Definition: "Strategy of the node updates.",
 				Behavior: "Dedicated node groups do not support it: the API always uses `in_place` with " +
 					"`max_unavailable` set to `1` and `max_surge` set to `0`.",
+				Concept: schemadoc.Link{
+					Title: "Node update strategy",
+					URL:   "https://docs.selectel.ru/en/managed-kubernetes/node-groups/version-upgrade-strategy/",
+				},
 			}),
 			"cloud_nodegroup_config": nodegroupDocs.SingleNested(schema.SingleNestedAttribute{
 				Optional:   true,

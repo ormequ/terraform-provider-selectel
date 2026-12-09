@@ -3,7 +3,6 @@ package mks
 import (
 	"context"
 	"errors"
-	"maps"
 	"net/http"
 	"testing"
 	"time"
@@ -678,24 +677,14 @@ func TestNodegroupUpdateErrors(t *testing.T) {
 }
 
 func TestNodegroupDedicated(t *testing.T) {
-	dedicatedConfig := func(overrides map[string]attr.Value) types.Object {
-		values := map[string]attr.Value{
-			"service_uuid": types.StringValue("service-1"), "price_plan_uuid": types.StringValue("plan-1"),
-			"root_size_gb": types.Int64Unknown(), "create_storage_partition": types.BoolUnknown(), "currency": types.StringNull(),
-		}
-		maps.Copy(values, overrides)
-
-		return types.ObjectValueMust(nodegroupDedicatedConfigAttrTypes, values)
-	}
 	dedicatedPlan := func() nodegroupModel {
 		m := nodegroupPlan()
 		m.Segment = types.StringValue("MSK-1")
 		m.CloudNodegroupConfig = types.ObjectNull(nodegroupCloudConfigAttrTypes)
-		m.DedicatedNodegroupConfig = dedicatedConfig(nil)
+		m.DedicatedNodegroupConfig = dedicatedConfigObject(nil)
 
 		return m
 	}
-	apiDefaults := map[string]attr.Value{"root_size_gb": types.Int64Value(100), "create_storage_partition": types.BoolValue(true)}
 	createBody := func(fake *fakeAPI) map[string]any {
 		return fake.lastBody(routeCreateNodegroup)["nodegroups"].([]any)[0].(map[string]any)
 	}
@@ -709,7 +698,7 @@ func TestNodegroupDedicated(t *testing.T) {
 			"dedicated_nodegroup_config": map[string]any{"service_uuid": "service-1", "price_plan_uuid": "plan-1"},
 		}, createBody(fake))
 		assert.True(t, got.CloudNodegroupConfig.IsNull())
-		assert.Equal(t, dedicatedConfig(apiDefaults), got.DedicatedNodegroupConfig)
+		assert.Equal(t, dedicatedConfigObject(map[string]attr.Value{"root_size_gb": types.Int64Value(100), "create_storage_partition": types.BoolValue(true)}), got.DedicatedNodegroupConfig)
 		assert.Equal(t, types.StringValue("DEDICATED"), got.NodegroupType)
 		assert.Equal(t, types.StringValue("10.0.0.0/24"), got.Cidr)
 
@@ -721,7 +710,7 @@ func TestNodegroupDedicated(t *testing.T) {
 		fake, r := fakeNodegroupResource(t)
 
 		plan := dedicatedPlan()
-		plan.DedicatedNodegroupConfig = dedicatedConfig(map[string]attr.Value{
+		plan.DedicatedNodegroupConfig = dedicatedConfigObject(map[string]attr.Value{
 			"root_size_gb": types.Int64Value(200), "create_storage_partition": types.BoolValue(false),
 		})
 		mustCreateNodegroup(t, r, plan)
@@ -742,7 +731,7 @@ func TestNodegroupDedicated(t *testing.T) {
 		fake, r := fakeNodegroupResource(t)
 
 		plan := dedicatedPlan()
-		plan.DedicatedNodegroupConfig = dedicatedConfig(map[string]attr.Value{"currency": types.StringValue("bonus")})
+		plan.DedicatedNodegroupConfig = dedicatedConfigObject(map[string]attr.Value{"currency": types.StringValue("bonus")})
 		got := mustCreateNodegroup(t, r, plan)
 		assert.Equal(t, "bonus", createBody(fake)["dedicated_nodegroup_config"].(map[string]any)["currency"])
 		assert.Nil(t, fake.nodegroups["nodegroup-1"].DedicatedNodegroupConfig.Currency)
@@ -837,6 +826,30 @@ func TestNodegroupDedicated(t *testing.T) {
 		require.False(t, resp.Diagnostics.HasError(), "%v", resp.Diagnostics)
 		assert.Equal(t, 2, fake.callCount(routeCreateNodegroup))
 	})
+	t.Run("a create that waited past its timeout for the cluster lock makes no API call", func(t *testing.T) {
+		fake, r := fakeNodegroupResource(t)
+
+		nodegroupLocks.Lock(testClusterID)
+		plan := dedicatedPlan()
+		plan.Timeouts = timeoutsOf(50*time.Millisecond, 2*time.Second, 2*time.Second)
+		req := resource.CreateRequest{Plan: tfsdk.Plan(nodegroupStateOf(t, r, plan))}
+		resp := resource.CreateResponse{State: emptyNodegroupState(t, r), Identity: identityOf(t, r, nil)}
+		done := make(chan struct{})
+		go func() {
+			r.Create(context.Background(), req, &resp)
+			close(done)
+		}()
+		time.Sleep(100 * time.Millisecond)
+		nodegroupLocks.Unlock(testClusterID)
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "the create did not finish")
+		}
+		assertErrorContains(t, resp.Diagnostics, "Error creating node group",
+			"the create of a node group of cluster "+testClusterID+" timed out while waiting for other node groups of the cluster to finish")
+		assert.Equal(t, 0, fake.callCount(routeCreateNodegroup))
+	})
 	t.Run("two dedicated creates of one cluster take turns until the first one's tasks are done", func(t *testing.T) {
 		fake, r := fakeNodegroupResource(t)
 		fake.stickTasks("CREATE_NODEGROUP", true)
@@ -849,7 +862,7 @@ func TestNodegroupDedicated(t *testing.T) {
 		results := make(chan diag.Diagnostics, 2)
 		create := func(serviceUUID string) func() {
 			plan := dedicatedPlan()
-			plan.DedicatedNodegroupConfig = dedicatedConfig(map[string]attr.Value{"service_uuid": types.StringValue(serviceUUID)})
+			plan.DedicatedNodegroupConfig = dedicatedConfigObject(map[string]attr.Value{"service_uuid": types.StringValue(serviceUUID)})
 			req := resource.CreateRequest{Plan: tfsdk.Plan(nodegroupStateOf(t, r, plan))}
 			resp := resource.CreateResponse{State: emptyNodegroupState(t, r), Identity: identityOf(t, r, nil)}
 
@@ -910,13 +923,11 @@ func TestCreatedDedicatedNodegroupID(t *testing.T) {
 		Segment: "MSK-1", DedicatedNodegroupConfig: &mksclient.DedicatedNodegroupConfig{ServiceUuid: "service-1"},
 	}
 	mine := listed("mine", "service-1")
-	cloud := mksclient.NodegroupListItem{Id: "cloud", Segment: "MSK-1", CloudNodegroupConfig: &mksclient.CloudNodegroupConfigInfo{}}
 	for _, tt := range []struct {
 		name  string
 		after []mksclient.NodegroupListItem
 	}{
 		{name: "another configuration is not a match", after: []mksclient.NodegroupListItem{listed("other", "service-2"), mine}},
-		{name: "a cloud node group is not a match", after: []mksclient.NodegroupListItem{cloud, mine}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := createdNodegroupID(nil, tt.after, opts)

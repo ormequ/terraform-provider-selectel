@@ -28,10 +28,7 @@ var nodegroupTimeouts = schemadoc.Timeouts{
 	Delete: 60 * time.Minute,
 }
 
-var dedicatedNodegroupTimeouts = schemadoc.Timeouts{
-	Create: 160 * time.Minute,
-	Update: 160 * time.Minute,
-}
+const dedicatedNodegroupTimeout = 160 * time.Minute
 
 // nodegroupLocks serialises the node group creates of one cluster, so the list
 // before and after a create tells this provider's node groups apart.
@@ -73,7 +70,7 @@ func (r *nodegroupResource) Create(ctx context.Context, req resource.CreateReque
 	dedicated := !plan.DedicatedNodegroupConfig.IsNull()
 	defaultTimeouts := nodegroupTimeouts
 	if dedicated {
-		defaultTimeouts = dedicatedNodegroupTimeouts
+		defaultTimeouts.Create = dedicatedNodegroupTimeout
 	}
 	timeout, diags := plan.Timeouts.Create(ctx, defaultTimeouts.Create)
 	resp.Diagnostics.Append(diags...)
@@ -94,6 +91,13 @@ func (r *nodegroupResource) Create(ctx context.Context, req resource.CreateReque
 
 	clusterID := plan.ClusterID.ValueString()
 	nodegroupLocks.Lock(clusterID)
+	if ctx.Err() != nil {
+		nodegroupLocks.Unlock(clusterID)
+		resp.Diagnostics.AddError("Error creating node group",
+			fmt.Sprintf("the create of a node group of cluster %s timed out while waiting for other node groups of the cluster to finish", clusterID))
+
+		return
+	}
 	var err error
 	if dedicated {
 		// A dedicated create holds the lock until it is ACTIVE: the API creates one only while the other node groups are ACTIVE.
@@ -197,7 +201,7 @@ func (r *nodegroupResource) Update(ctx context.Context, req resource.UpdateReque
 
 	defaultTimeouts := nodegroupTimeouts
 	if !plan.DedicatedNodegroupConfig.IsNull() {
-		defaultTimeouts = dedicatedNodegroupTimeouts
+		defaultTimeouts.Update = dedicatedNodegroupTimeout
 	}
 	timeout, diags := plan.Timeouts.Update(ctx, defaultTimeouts.Update)
 	resp.Diagnostics.Append(diags...)

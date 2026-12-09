@@ -170,6 +170,7 @@ func moveClusterV1State(ctx context.Context, req resource.MoveStateRequest, resp
 	resp.Diagnostics.Append(d...)
 
 	// _v1 has no workers_type: Read sets it, but plan -refresh=false skips Read, and a null would replace the cluster.
+	// The CIDRs are null for the same reason: with plan -refresh=false a configured CIDR replaces the cluster.
 	state := clusterModel{
 		ID:                            types.StringPointerValue(v1.ID),
 		Name:                          types.StringPointerValue(v1.Name),
@@ -181,6 +182,9 @@ func moveClusterV1State(ctx context.Context, req resource.MoveStateRequest, resp
 		NetworkID:                     types.StringPointerValue(v1.NetworkID),
 		SubnetID:                      types.StringPointerValue(v1.SubnetID),
 		CloudSubnetCIDR:               types.StringNull(),
+		SubnetCIDR:                    types.StringNull(),
+		KubePodsCIDR:                  types.StringNull(),
+		KubeServiceCIDR:               types.StringNull(),
 		PrivateKubeAPI:                types.BoolPointerValue(v1.PrivateKubeAPI),
 		MaintenanceWindowStart:        types.StringPointerValue(v1.MaintenanceWindowStart),
 		MaintenanceWindowEnd:          types.StringPointerValue(v1.MaintenanceWindowEnd),
@@ -191,6 +195,7 @@ func moveClusterV1State(ctx context.Context, req resource.MoveStateRequest, resp
 		KubernetesOptions:             kubeOptions,
 		Status:                        types.StringPointerValue(v1.Status),
 		KubeAPIIP:                     types.StringPointerValue(v1.KubeAPIIP),
+		RouterID:                      types.StringNull(),
 		Timeouts:                      timeouts.Value{Object: types.ObjectNull(timeoutsAttrTypes)},
 	}
 	if resp.Diagnostics.HasError() {
@@ -251,6 +256,7 @@ func moveNodegroupV1State(ctx context.Context, req resource.MoveStateRequest, re
 	nodesList, d := types.ListValueFrom(ctx, types.ObjectType{AttrTypes: nodegroupNodeAttrTypes}, nodes)
 	resp.Diagnostics.Append(d...)
 
+	// _v1 has no update_strategy: Read sets it, and plan -refresh=false with a configured method replaces the node group.
 	state := nodegroupModel{
 		ID:                        types.StringPointerValue(v1.ID),
 		ClusterID:                 types.StringPointerValue(v1.ClusterID),
@@ -266,6 +272,7 @@ func moveNodegroupV1State(ctx context.Context, req resource.MoveStateRequest, re
 		UserData:                  types.StringPointerValue(v1.UserData),
 		InstallNvidiaDevicePlugin: types.BoolPointerValue(v1.InstallNvidiaDevicePlugin),
 		Preemptible:               types.BoolPointerValue(v1.Preemptible),
+		UpdateStrategy:            types.ObjectNull(nodegroupUpdateStrategyAttrTypes),
 		CloudNodegroupConfig:      cloud,
 		DedicatedNodegroupConfig:  types.ObjectNull(nodegroupDedicatedConfigAttrTypes),
 		Cidr:                      types.StringNull(),

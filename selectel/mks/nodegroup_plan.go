@@ -41,6 +41,10 @@ func (r *nodegroupResource) ValidateConfig(ctx context.Context, req resource.Val
 			resp.Diagnostics.AddAttributeError(path.Root("preemptible"), "Preemptible dedicated node group",
 				"Dedicated node groups cannot be preemptible: remove preemptible.")
 		}
+		if !config.UpdateStrategy.IsNull() && !config.UpdateStrategy.IsUnknown() {
+			resp.Diagnostics.AddAttributeError(path.Root("update_strategy"), "Update strategy with a dedicated node group",
+				"Dedicated node groups always update in place one node at a time: remove update_strategy.")
+		}
 	}
 }
 

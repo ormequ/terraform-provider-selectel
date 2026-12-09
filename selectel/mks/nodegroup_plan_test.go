@@ -23,6 +23,7 @@ func nodegroupConfig() nodegroupModel {
 	m.UserData = types.StringNull()
 	m.InstallNvidiaDevicePlugin = types.BoolNull()
 	m.Cidr = types.StringNull()
+	m.UpdateStrategy = types.ObjectNull(nodegroupUpdateStrategyAttrTypes)
 	m.NodegroupType = types.StringNull()
 	m.Status = types.StringNull()
 	m.Nodes = types.ListNull(types.ObjectType{AttrTypes: nodegroupNodeAttrTypes})
@@ -249,6 +250,13 @@ func TestNodegroupValidateConfigDedicated(t *testing.T) {
 			m.Preemptible = types.BoolValue(true)
 		}, want: diag.NewAttributeErrorDiagnostic(path.Root("preemptible"), "Preemptible dedicated node group",
 			"Dedicated node groups cannot be preemptible: remove preemptible.")},
+		{name: "an unknown update_strategy is accepted", mutate: func(m *nodegroupModel) {
+			m.UpdateStrategy = types.ObjectUnknown(nodegroupUpdateStrategyAttrTypes)
+		}},
+		{name: "update_strategy is rejected", mutate: func(m *nodegroupModel) {
+			m.UpdateStrategy = updateStrategyObject("in_place", 1, 0)
+		}, want: diag.NewAttributeErrorDiagnostic(path.Root("update_strategy"), "Update strategy with a dedicated node group",
+			"Dedicated node groups always update in place one node at a time: remove update_strategy.")},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			config := nodegroupConfig()

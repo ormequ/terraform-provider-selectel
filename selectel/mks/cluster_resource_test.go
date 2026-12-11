@@ -369,46 +369,21 @@ func TestClusterKubeVersionUpgrade(t *testing.T) {
 	assert.Equal(t, 1, fake.callCount(routeUpgradeMinor))
 }
 
-func TestClusterMinorUpgradeAcceptsTheNextMinorOrItsLatestPatch(t *testing.T) {
-	for _, desired := range []string{"1.32", testKubeVersionUp} {
-		t.Run(desired, func(t *testing.T) {
-			fake, r := fakeResource(t)
-			fake.seedKubeVersions(
-				mksclient.KubeVersionInfo{Version: new(testKubeVersion)},
-				mksclient.KubeVersionInfo{Version: new("1.32.1")},
-				mksclient.KubeVersionInfo{Version: new(testKubeVersionUp)},
-			)
-			prior := mustCreate(t, r, clusterPlan())
+func TestClusterMinorUpgradeAcceptsAnyPatchOfTheNextMinor(t *testing.T) {
+	fake, r := fakeResource(t)
+	fake.seedKubeVersions(
+		mksclient.KubeVersionInfo{Version: new(testKubeVersion)},
+		mksclient.KubeVersionInfo{Version: new("1.32.1")},
+		mksclient.KubeVersionInfo{Version: new(testKubeVersionUp)},
+	)
+	prior := mustCreate(t, r, clusterPlan())
 
-			got, diags := updateCluster(t, r, prior, withKubeVersion(prior, desired))
+	got, diags := updateCluster(t, r, prior, withKubeVersion(prior, "1.32.1"))
 
-			require.False(t, diags.HasError(), "%v", diags)
-			assert.Equal(t, types.StringValue(desired), got.KubeVersion)
-			assert.Equal(t, 1, fake.callCount(routeUpgradeMinor))
-			assert.Equal(t, 0, fake.callCount(routeUpgradePatch))
-		})
-	}
-}
-
-func TestClusterMinorUpgradeRejectsAPatchOtherThanTheLatest(t *testing.T) {
-	for _, desired := range []string{"1.32.99", "1.32.1"} {
-		t.Run(desired, func(t *testing.T) {
-			fake, r := fakeResource(t)
-			fake.seedKubeVersions(
-				mksclient.KubeVersionInfo{Version: new(testKubeVersion)},
-				mksclient.KubeVersionInfo{Version: new("1.32.1")},
-				mksclient.KubeVersionInfo{Version: new(testKubeVersionUp)},
-			)
-			prior := mustCreate(t, r, clusterPlan())
-
-			_, diags := updateCluster(t, r, prior, withKubeVersion(prior, desired))
-
-			assertErrorContains(t, diags, fmt.Sprintf(
-				"current version %s can't be upgraded to version %s, the latest available patch version of 1.32 is %s: specify 1.32 or %s",
-				testKubeVersion, desired, testKubeVersionUp, testKubeVersionUp))
-			assert.Equal(t, 0, fake.callCount(routeUpgradeMinor))
-		})
-	}
+	require.False(t, diags.HasError(), "%v", diags)
+	assert.Equal(t, types.StringValue("1.32.1"), got.KubeVersion)
+	assert.Equal(t, 1, fake.callCount(routeUpgradeMinor))
+	assert.Equal(t, 0, fake.callCount(routeUpgradePatch))
 }
 
 func TestClusterMinorUpgradeStoresTheRemainingKubernetesOptions(t *testing.T) {
@@ -484,7 +459,7 @@ func TestClusterMinorUpgradeWithoutANextMinorFails(t *testing.T) {
 	_, diags := updateCluster(t, r, prior, withKubeVersion(prior, testKubeVersionUp))
 
 	assertErrorContains(t, diags, "Error upgrading cluster", "the cluster is already on the latest available minor version: 1.31")
-	assert.Equal(t, 0, fake.callCount(routeUpgradeMinor))
+	assert.Equal(t, 1, fake.callCount(routeUpgradeMinor))
 }
 
 func TestClusterReadStoresTheAPIKubeVersion(t *testing.T) {

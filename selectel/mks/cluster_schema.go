@@ -123,7 +123,8 @@ func (r *clusterResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 			}, schemadoc.Field{
 				Definition: "Kubernetes version of the cluster. Changing this to a later version upgrades the cluster. " +
 					"To upgrade a patch version, the desired version must match the latest available patch version of the current minor version. " +
-					"To upgrade a minor version, the desired version must match the next available minor version; the API picks its patch version. " +
+					"To upgrade a minor version, the desired version must be the next minor version: " +
+					"`x.y` upgrades to its latest available patch version, and `x.y.z` must match that latest patch version. " +
 					"If the patch version is omitted, the API uses the latest one.",
 				Source: schemadoc.FromDataSource("selectel_mks_kube_versions_v2", "available versions"),
 			}),

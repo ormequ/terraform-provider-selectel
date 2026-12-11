@@ -388,6 +388,20 @@ func upgradeKubeVersion(ctx context.Context, client *mksv2.ServiceClient, cluste
 			current, desired)
 	}
 
+	latestPatchVersions, err := latestKubePatchVersions(ctx, client)
+	if err != nil {
+		return err
+	}
+	latest, ok := latestPatchVersions[nextMinor]
+	if !ok {
+		return fmt.Errorf("the cluster is already on the latest available minor version: %s", currentMinor)
+	}
+	// The API always upgrades to the latest patch of the next minor version.
+	if desired != nextMinor && desired != latest {
+		return fmt.Errorf("current version %s can't be upgraded to version %s, the latest available patch version of %s is %s: "+
+			"specify %s or %s", current, desired, nextMinor, latest, nextMinor, latest)
+	}
+
 	err = callAndWait(ctx, client, clusterID, interval, func() error {
 		upgraded, err := cluster.UpgradeMinorVersion(ctx, client, clusterID)
 		if err != nil {
